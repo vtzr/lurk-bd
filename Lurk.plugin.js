@@ -2,7 +2,7 @@
  * @name Lurk
  * @author vtzr
  * @authorLink https://github.com/vtzr
- * @version 2.17.1
+ * @version 2.17.2
  * @description See who typed to you and gave up, catch ghost pings and deleted messages, and keep an eye on your VIPs.
  * @website https://github.com/vtzr/lurk-bd
  * @source https://github.com/vtzr/lurk-bd/blob/main/Lurk.plugin.js
@@ -12,7 +12,7 @@
 
 const PLUGIN = "Lurk";
 const LEGACY = "DMTypingTracker";
-const VERSION = "2.17.1";
+const VERSION = "2.17.2";
 const REPO = "vtzr/lurk-bd";
 const RELEASE_CHANNEL = (() => {
   try {
@@ -52,6 +52,9 @@ const UPDATE_KEYS = [
 ];
 
 const CHANGELOG = [
+  { version: "2.17.2", items: [
+    ["fixed", "Histórico VIP › Perfil: o nome dos VIPs não aparece mais como trocado pra \"—\" e de volta, nem como \"definiu um nome\" quando a pessoa já tinha o mesmo nome. Às vezes o Discord entrega o perfil sem o nome por um tempo; agora isso é ignorado, e os registros falsos que já existiam são apagados ou juntados numa troca só.", "VIP history › Profile: VIP names no longer show as changed to \"—\" and back, or as \"set a name\" when the person already had that name. Discord sometimes delivers the profile without the name for a while; that's now ignored, and the existing false entries are removed or merged into a single change."],
+  ] },
   { version: "2.17.1", items: [
     ["fixed", "Status personalizado dos VIPs: o status sumir quando a pessoa fica ausente ou vai ficar offline não conta mais como \"removeu o status\". Agora só é registrado quando ela fica 10 minutos online ou em não perturbar sem status, e os registros falsos de remover e voltar o mesmo status são apagados do histórico.", "VIPs' custom status: the status vanishing when the person goes idle or is about to go offline no longer counts as \"cleared their status\". It's only logged after they stay online or on do not disturb for 10 minutes without a status, and the false clear-and-restore entries are removed from the history."],
   ] },
@@ -3691,26 +3694,68 @@ function identityOf(id) {
 function diffIdentity(id, before, now, away) {
   const out = [];
   const at = Date.now();
-  if (before.globalName !== now.globalName && (before.globalName || now.globalName)) out.push({ userId: id, at, field: "name", from: before.globalName, to: now.globalName, away });
+  if (before.globalName !== now.globalName) {
+    if (before.globalName && now.globalName) out.push({ userId: id, at, field: "name", from: before.globalName, to: now.globalName, away });
+    else if (!before.globalName && now.globalName && before.nameNull) out.push({ userId: id, at, field: "name", from: null, to: now.globalName, away });
+  }
   if (before.username !== now.username && before.username && now.username) out.push({ userId: id, at, field: "username", from: before.username, to: now.username, away });
   if (before.avatar !== now.avatar) out.push({ userId: id, at, field: "avatar", from: before.avatar, to: now.avatar, away });
   return out;
 }
+const NAME_CONFIRM = 30 * 60000;
+const namePending = new Map();
 function checkIdentities(away) {
   const snap = getIdentitySnap();
   const evs = [];
   let changed = false;
   for (const id of Object.keys(getVipList())) {
-    const now = identityOf(id);
+    let now = identityOf(id);
     if (!now) continue;
     const before = snap[id];
+    if (before?.globalName && !now.globalName) {
+      const pend = namePending.get(id) || namePending.set(id, { from: before.globalName, since: Date.now() }).get(id);
+      if (Date.now() - pend.since >= NAME_CONFIRM) {
+        namePending.delete(id);
+        evs.push({ userId: id, at: pend.since, field: "name", from: pend.from, to: null, away });
+        snap[id] = { ...before, globalName: null, nameNull: true };
+        changed = true;
+      }
+      now = { ...now, globalName: snap[id].globalName, nameNull: snap[id].nameNull };
+    } else {
+      namePending.delete(id);
+      if (before && !before.globalName && !now.globalName) now = { ...now, nameNull: before.nameNull };
+    }
     if (before) evs.push(...diffIdentity(id, before, now, away));
     safe(() => syncProfileMedia(id, "avatar", now.avatar, before?.avatar));
     if (before && (before.globalName !== now.globalName || before.username !== now.username)) safe(() => findUserDir(id, false));
     if (!before || before.username !== now.username || before.globalName !== now.globalName || before.avatar !== now.avatar) { snap[id] = now; changed = true; }
   }
+  safe(() => cleanNameFlicker());
   if (changed) Data.save(k("vipIdentity"), snap);
   addProfileEvents(evs);
+}
+function cleanNameFlicker() {
+  if (Data.load(k("nameFlickerClean1"))) return;
+  const log = getProfileLog();
+  const drop = new Set();
+  const patch = new Map();
+  const byUser = new Map();
+  log.forEach((e, i) => { if (e.field === "name") (byUser.get(e.userId) || byUser.set(e.userId, []).get(e.userId)).push(i); });
+  for (const idx of byUser.values()) {
+    const sorted = idx.slice().sort((a, b) => log[a].at - log[b].at);
+    for (let j = 0; j < sorted.length; j++) {
+      const a = log[sorted[j]], nxt = sorted[j + 1] != null ? log[sorted[j + 1]] : null;
+      if (a.from && !a.to && nxt && !nxt.from && nxt.to) {
+        if (nxt.to === a.from) { drop.add(sorted[j]); drop.add(sorted[j + 1]); }
+        else { drop.add(sorted[j]); patch.set(sorted[j + 1], { ...nxt, from: a.from }); }
+        j++;
+        continue;
+      }
+      if (!a.from || !a.to) drop.add(sorted[j]);
+    }
+  }
+  if (drop.size || patch.size) { Data.save(k("vipProfileLog"), log.map((e, i) => patch.get(i) || e).filter((_, i) => !drop.has(i))); profileBus.emit(); }
+  Data.save(k("nameFlickerClean1"), Date.now());
 }
 let identityTimer = null;
 function onUserStoreChange() {
