@@ -53,7 +53,7 @@ const UPDATE_KEYS = [
 
 const CHANGELOG = [
   { version: "2.18.0", items: [
-    ["new", "Amigos neste servidor › Conhecidos: além dos amigos, mostra as pessoas com quem você já teve contato e que estão no servidor (conversas no privado, grupos, solicitações de mensagem, calls, quem digitou e apagou, menções, reações e ex-amigos), com uma etiqueta dizendo de onde você conhece cada uma. Quem você bloqueou também aparece, com a etiqueta Bloqueado. Dá pra filtrar a lista por etiqueta, marcando uma ou mais; sem nenhuma marcada, mostra todo mundo. Pedidos de amizade pendentes ficam de fora.", "Friends in this server › People you know: besides friends, shows people you've been in touch with who are in the server (DMs, group chats, message requests, calls, typed & quit, mentions, reactions and former friends), with a tag saying where you know each one from. People you blocked show up too, tagged Blocked. You can filter the list by tag, checking one or more; with none checked, everyone shows. Pending friend requests are left out."],
+    ["new", "Amigos neste servidor › Conhecidos: além dos amigos, mostra as pessoas com quem você já teve contato e que estão no servidor (conversas no privado, grupos, solicitações de mensagem, calls, quem digitou e apagou, menções, reações e ex-amigos), com uma etiqueta colorida dizendo de onde você conhece cada uma. Quem você bloqueou também aparece, com a etiqueta Bloqueado. Dá pra filtrar a lista por etiqueta, marcando uma ou mais; sem nenhuma marcada, mostra todo mundo. A busca de conhecidos só acontece quando você toca em Procurar conhecidos. Pedidos de amizade pendentes ficam de fora.", "Friends in this server › People you know: besides friends, shows people you've been in touch with who are in the server (DMs, group chats, message requests, calls, typed & quit, mentions, reactions and former friends), with a colored tag saying where you know each one from. People you blocked show up too, tagged Blocked. You can filter the list by tag, checking one or more; with none checked, everyone shows. The search for people you know only runs when you tap Look for people you know. Pending friend requests are left out."],
     ["new", "Conversas fechadas: o Lurk passa a lembrar de todo mundo que aparece nas suas conversas no privado, mesmo depois de você fechar, e dá pra importar as conversas antigas do pacote de dados do Discord (o Lurk lê só quem estava em cada conversa, nunca as mensagens).", "Closed conversations: Lurk now remembers everyone who shows up in your DMs, even after you close them, and you can import old conversations from the Discord data package (Lurk only reads who was in each conversation, never the messages)."],
     ["new", "Amigos neste servidor: escolha um servidor seu (no Início ou com o botão direito no servidor) e veja todos os seus amigos que estão nele, mesmo em servidor grande. Mostra quem está online, o apelido no servidor e desde quando cada um está lá; tocar abre o perfil.", "Friends in this server: pick one of your servers (from Home or by right-clicking the server) and see every friend of yours who's in it, even in big servers. Shows who's online, their server nickname and since when each one has been there; tapping opens their profile."],
   ] },
@@ -4720,7 +4720,7 @@ const CONTACT_TAGS = [
   ["exfriend", () => L("Era seu amigo", "Former friend")],
   ["blocked", () => L("Bloqueado", "Blocked")],
 ];
-const CONTACT_TAG_CLASS = { request: "is-red", blocked: "is-orange" };
+const CONTACT_TAG_CLASS = { request: "is-red", dm: "is-ct-blue", group: "is-ct-indigo", old: "is-ct-brown", call: "is-ct-green", typed: "is-purple", mention: "is-ct-teal", reaction: "is-nitro", exfriend: "is-ct-gray", blocked: "is-orange" };
 const getContactBook = () => Data.load(k("contactBook")) || {};
 let contactBookDirty = null;
 function noteContactChannel(ch) {
@@ -7575,6 +7575,12 @@ button.dmtt-row:active { background: var(--background-modifier-active, rgba(255,
 .dmtt-row-sub { font-size: 12.5px; color: var(--c-muted); overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 .dmtt-aka { margin-top: 2px; font-size: 11.5px; opacity: .8; }
 .dmtt-ctags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+.dmtt-tag.is-ct-blue { background: rgba(10,132,255,.16); color: #409cff; }
+.dmtt-tag.is-ct-indigo { background: rgba(94,92,230,.18); color: #7d7aff; }
+.dmtt-tag.is-ct-brown { background: rgba(172,142,104,.18); color: #c4a77d; }
+.dmtt-tag.is-ct-green { background: rgba(48,209,88,.16); color: #30d158; }
+.dmtt-tag.is-ct-teal { background: rgba(100,210,255,.16); color: #64d2ff; }
+.dmtt-tag.is-ct-gray { background: rgba(142,142,147,.2); color: #aeaeb2; }
 .dmtt-gf-chev { transition: transform .15s ease; }
 .dmtt-gf-chev.is-open { transform: rotate(90deg); }
 .dmtt-gf-ico { flex: none; border-radius: 30%; object-fit: cover; display: inline-flex; align-items: center; justify-content: center; background: var(--c-fill, rgba(127,127,127,.2)); font-size: 11px; font-weight: 600; color: var(--c-muted); }
