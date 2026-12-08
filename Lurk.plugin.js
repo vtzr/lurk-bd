@@ -2,7 +2,7 @@
  * @name Lurk
  * @author vtzr
  * @authorLink https://github.com/vtzr
- * @version 2.17.2
+ * @version 2.18.0
  * @description See who typed to you and gave up, catch ghost pings and deleted messages, and keep an eye on your VIPs.
  * @website https://github.com/vtzr/lurk-bd
  * @source https://github.com/vtzr/lurk-bd/blob/main/Lurk.plugin.js
@@ -12,7 +12,7 @@
 
 const PLUGIN = "Lurk";
 const LEGACY = "DMTypingTracker";
-const VERSION = "2.17.2";
+const VERSION = "2.18.0";
 const REPO = "vtzr/lurk-bd";
 const RELEASE_CHANNEL = (() => {
   try {
@@ -52,6 +52,9 @@ const UPDATE_KEYS = [
 ];
 
 const CHANGELOG = [
+  { version: "2.18.0", items: [
+    ["new", "Amigos neste servidor: escolha um servidor seu (no Início ou com o botão direito no servidor) e veja todos os seus amigos que estão nele, mesmo em servidor grande. Mostra quem está online, o apelido no servidor e desde quando cada um está lá; tocar abre o perfil.", "Friends in this server: pick one of your servers (from Home or by right-clicking the server) and see every friend of yours who's in it, even in big servers. Shows who's online, their server nickname and since when each one has been there; tapping opens their profile."],
+  ] },
   { version: "2.17.2", items: [
     ["fixed", "Histórico VIP › Perfil: o nome dos VIPs não aparece mais como trocado pra \"—\" e de volta, nem como \"definiu um nome\" quando a pessoa já tinha o mesmo nome. Às vezes o Discord entrega o perfil sem o nome por um tempo; agora isso é ignorado, e os registros falsos que já existiam são apagados ou juntados numa troca só.", "VIP history › Profile: VIP names no longer show as changed to \"—\" and back, or as \"set a name\" when the person already had that name. Discord sometimes delivers the profile without the name for a while; that's now ignored, and the existing false entries are removed or merged into a single change."],
   ] },
@@ -4242,6 +4245,7 @@ const ICON_CHECK = "M20.7 6.3a1 1 0 0 1 0 1.4l-10 10a1 1 0 0 1-1.4 0l-5-5a1 1 0 
 
 
 const SI = {
+  group: "M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM23 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75",
   keyboard: "M4 6h16a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2zM6 10h.01M10 10h.01M14 10h.01M18 10h.01M8 14h8",
   at: "M16 12a4 4 0 1 1-8 0 4 4 0 0 1 8 0zM16 12v1.5a2.5 2.5 0 0 0 5 0V12a9 9 0 1 0-3.5 7.1",
   userPlus: "M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM19 8v6M22 11h-6",
@@ -4492,6 +4496,7 @@ const NAMES = {
   settings: () => L("Ajustes", "Settings"),
   week: () => L("Resumo da semana", "Week in review"),
   welcome: () => L("Boas-vindas", "Welcome"),
+  guildFriends: () => L("Amigos neste servidor", "Friends in this server"),
 };
 function screenTitle(s) {
   switch (s.type) {
@@ -4501,6 +4506,7 @@ function screenTitle(s) {
     case "vipGallery": return nameOf(s.userId, getVipList()[s.userId] || {});
     case "vipNotes": return nameOf(s.userId, getVipList()[s.userId] || {});
     case "callPerson": return nameOf(s.userId);
+    case "guildFriends": return (s.guildId && safe(() => GuildStore?.getGuild?.(s.guildId)?.name)) || NAMES.guildFriends();
     case "archives": return L("Mensagens antigas", "Old messages");
     case "archiveBlock": { const a = getArchives().find((x) => x.file === s.file); return a ? archivePeriod(a) : L("Arquivo", "Archive"); }
     case "settingsPage": return txt(settingsPages().find((p) => p.id === s.id)?.title) || NAMES.settings();
@@ -4614,6 +4620,7 @@ function ScreenRouter({ s }) {
     case "archives": return h(ArchivesScreen);
     case "archiveBlock": return h(ArchiveBlockScreen, { file: s.file });
     case "week": return h(WeekScreen);
+    case "guildFriends": return s.guildId ? h(GuildFriendsList, { guildId: s.guildId }) : h(GuildFriendsScreen);
     case "welcome": return h(WelcomeScreen);
     default: return null;
   }
@@ -4640,6 +4647,117 @@ function counts() {
     changes: vipChanges().length,
     changesNew: newChangesCount() + newProfileCount(),
   };
+}
+const guildFriendCache = new Map();
+const memberWaiters = new Set();
+const friendIdList = () => relEntries().filter(([, t]) => t === REL_FRIEND).map(([id]) => id);
+function onMembersChunk(a) {
+  if (!memberWaiters.size) return;
+  const chunks = Array.isArray(a?.chunks) ? a.chunks : [a];
+  for (const c of chunks) {
+    const gid = c?.guildId || c?.guild_id;
+    if (!gid) continue;
+    const found = (c.members || []).map((m) => m?.user?.id || m?.userId || m?.id).filter(Boolean);
+    const missing = c.notFound || c.not_found || [];
+    for (const w of memberWaiters) if (w.gid === gid) w.take(found, missing);
+  }
+}
+function askMembers(gid, ids) {
+  return new Promise((resolve) => {
+    const want = new Set(ids), found = new Set(), missing = new Set();
+    let done = false, t = null;
+    const w = { gid, take: (f, m) => { for (const id of f) if (want.has(id)) found.add(id); for (const id of m) if (want.has(id)) missing.add(id); if (found.size + missing.size >= want.size) finish(false); } };
+    const finish = (timeout) => { if (done) return; done = true; memberWaiters.delete(w); clearTimeout(t); resolve({ found, missing, timeout }); };
+    t = setTimeout(() => finish(true), 8000);
+    memberWaiters.add(w);
+    const sock = safe(() => GatewayModule?.getSocket?.());
+    if (!sock || typeof sock.send !== "function") return finish(true);
+    try { sock.send(8, { guild_id: [gid], user_ids: ids, presences: false, nonce: `lurk${Date.now()}` }); } catch { finish(true); }
+  });
+}
+async function findGuildFriends(gid, force) {
+  const cached = guildFriendCache.get(gid);
+  if (cached && !force && !cached.partial && Date.now() - cached.at < 10 * 60000) return cached;
+  const friends = friendIdList();
+  const isM = (id) => !!safe(() => GuildMemberStore?.isMember?.(gid, id));
+  const members = new Set(friends.filter(isM));
+  const known = members.size;
+  const unknown = friends.filter((id) => !members.has(id));
+  let partial = false, asked = 0, answered = 0;
+  for (let i = 0; i < unknown.length; i += 100) {
+    const batch = unknown.slice(i, i + 100);
+    asked++;
+    const r = await askMembers(gid, batch);
+    if (!r.timeout) answered++;
+    for (const id of r.found) members.add(id);
+    for (const id of batch) if (isM(id)) members.add(id);
+    if (r.timeout && batch.some((id) => !members.has(id) && !r.missing.has(id))) partial = true;
+    if (i + 100 < unknown.length) await new Promise((res) => setTimeout(res, 1200));
+  }
+  const res = { at: Date.now(), ids: [...members], partial, total: friends.length };
+  guildFriendCache.set(gid, res);
+  diag.guildFriends = { at: new Date().toISOString(), friends: friends.length, known, asked, answered, found: members.size, partial };
+  saveDiag();
+  return res;
+}
+function GuildIcon({ g, size = 30 }) {
+  const label = g?.name || "?";
+  const initials = label.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join("").toUpperCase();
+  return g?.icon
+    ? h("img", { className: "dmtt-gf-ico", style: { width: size, height: size }, src: `https://cdn.discordapp.com/icons/${g.id}/${g.icon}.png?size=64`, alt: "" })
+    : h("span", { className: "dmtt-gf-ico", style: { width: size, height: size } }, initials);
+}
+function GuildFriendsScreen() {
+  const nav = useNav();
+  const [q, setQ] = useNavState("gfQ", "");
+  const guilds = Object.values(safe(() => GuildStore?.getGuilds?.()) || {}).filter((g) => g?.id).sort((a, b) => (a.name || "").localeCompare(b.name || ""));
+  const query = normalize(q.trim());
+  const shown = query ? guilds.filter((g) => normalize(g.name).includes(query)) : guilds;
+  return h(React.Fragment, null,
+    h(LargeTitle, { title: NAMES.guildFriends(), subtitle: L("Escolha um servidor pra ver quais amigos estão nele", "Pick a server to see which friends are in it") }),
+    h(Search, { value: q, onChange: setQ, placeholder: L("Buscar servidor", "Search server") }),
+    shown.length
+      ? h(Group, { footer: L("Também dá pra abrir pelo botão direito no servidor.", "You can also open it by right-clicking a server.") }, shown.map((g) => {
+          const c = guildFriendCache.get(g.id);
+          return h(NavRow, { key: g.id, avatar: h(GuildIcon, { g }), title: g.name, detail: c ? L(`${c.ids.length} ${plural(c.ids.length, "amigo", "amigos")}`, `${c.ids.length} ${plural(c.ids.length, "friend", "friends")}`) : null, onClick: () => nav.push({ type: "guildFriends", guildId: g.id }) });
+        }))
+      : h(Empty, { icon: "search", title: L("Nenhum servidor encontrado", "No server found") }, ""));
+}
+function GuildFriendsList({ guildId }) {
+  useBus(friendsBus, vipBus);
+  useTicker(60000);
+  const [q, setQ] = useNavState("gfQ2", "");
+  const [st, setSt] = React.useState(() => guildFriendCache.get(guildId) || null);
+  const [loading, setLoading] = React.useState(false);
+  const run = (force) => { setLoading(true); findGuildFriends(guildId, force).then((r) => { setSt(r); setLoading(false); }, () => setLoading(false)); };
+  React.useEffect(() => { run(false); }, [guildId]);
+  const g = safe(() => GuildStore?.getGuild?.(guildId));
+  const statusOf = (id) => safe(() => PresenceStore?.getStatus?.(id)) || "offline";
+  const rank = (s0) => (s0 === "online" ? 0 : s0 === "dnd" ? 1 : s0 === "idle" ? 2 : 3);
+  const ids = (st?.ids || []).slice().sort((a, b) => rank(statusOf(a)) - rank(statusOf(b)) || nameOf(a).localeCompare(nameOf(b)));
+  const query = normalize(q.trim());
+  const shown = query ? ids.filter((id) => normalize(`${nameOf(id)} ${usernameOf(id) || ""} ${safe(() => GuildMemberStore?.getMember?.(guildId, id)?.nick) || ""}`).includes(query)) : ids;
+  const n = ids.length;
+  const sub = !st && loading ? L("Procurando seus amigos neste servidor…", "Looking for your friends in this server…")
+    : L(`${n} de ${st?.total ?? 0} amigos estão aqui`, `${n} of ${st?.total ?? 0} friends are here`);
+  return h(React.Fragment, null,
+    h(LargeTitle, { title: g?.name || NAMES.guildFriends(), subtitle: sub, right: h(GuildIcon, { g, size: 40 }) }),
+    ids.length > 8 ? h(Search, { value: q, onChange: setQ, placeholder: L("Buscar amigo", "Search friend") }) : null,
+    !st && loading ? h(Empty, { icon: "group", title: L("Procurando…", "Looking…") }, L("Isso leva poucos segundos.", "This takes a few seconds."))
+      : !ids.length ? h(Empty, { icon: "group", title: L("Nenhum amigo aqui", "No friends here") }, L("Nenhum amigo seu está neste servidor.", "None of your friends are in this server."))
+      : h(Group, { footer: st?.partial ? L("O Discord não respondeu a tempo sobre alguns amigos, então pode faltar alguém. Tente procurar de novo.", "Discord didn't answer in time about some friends, so someone may be missing. Try looking again.") : null },
+          shown.map((id) => {
+            const m = safe(() => GuildMemberStore?.getMember?.(guildId, id));
+            const joined = tsOf(m?.joinedAt);
+            const nm = nameOf(id);
+            return h("button", { key: id, className: "dmtt-row", onClick: () => openProfile(id) },
+              h(Avatar, { userId: id, size: 36, status: statusOf(id) }),
+              h("span", { className: "dmtt-row-main" },
+                h("span", { className: "dmtt-row-title" }, nm, isVip(id) ? h("span", { style: { marginLeft: 6 } }, h(VipBadge, null)) : null),
+                h("span", { className: "dmtt-row-sub" }, joinNodes([usernameOf(id) ? `@${usernameOf(id)}` : null, m?.nick && m.nick !== nm ? L(`apelido: ${m.nick}`, `nickname: ${m.nick}`) : null, joined ? L(`no servidor desde ${fmtDateOnly(joined)}`, `in the server since ${fmtDateOnly(joined)}`) : null].filter(Boolean)))),
+              h("span", { className: "dmtt-chev" }, h(Icon, { d: ICON_CHEVRON, size: 14 })));
+          })),
+    st ? h(Group, null, h("button", { className: "dmtt-row dmtt-row-action", disabled: loading, onClick: () => run(true) }, h("span", { className: "dmtt-row-main" }, h("span", { className: "dmtt-row-title" }, loading ? L("Procurando…", "Looking…") : L("Procurar de novo", "Look again"))))) : null);
 }
 function shouldWelcome() {
   if (Data.load("welcomed")) return false;
@@ -4786,6 +4904,7 @@ function HomeScreen() {
       h(NavRow, { icon: "clock", color: "#ff453a", title: NAMES.snipe(), subtitle: L("Mensagens apagadas e editadas, status e tempo online dos VIPs", "VIPs' deleted & edited messages, status and time online"), badge: c.changesNew, onClick: () => nav.push({ type: "snipe", channelId: SelectedChannelStore?.getChannelId?.() || null }) })),
     h(Group, { header: L("Pessoas", "People") },
       h(NavRow, { icon: "star", color: "#ffcc00", title: NAMES.vip(), subtitle: c.vips ? L(`${c.vipOnline} de ${c.vips} online${c.vipInCall ? ` · ${c.vipInCall} em call` : ""}`, `${c.vipOnline} of ${c.vips} online${c.vipInCall ? ` · ${c.vipInCall} in a call` : ""}`) : L("Acompanhe pessoas específicas", "Keep an eye on specific people"), onClick: () => nav.push({ type: "vip" }) }),
+      h(NavRow, { icon: "group", color: "#30b0c7", title: NAMES.guildFriends(), subtitle: L("Quais amigos estão em cada servidor", "Which friends are in each server"), onClick: () => nav.push({ type: "guildFriends" }) }),
       h(NavRow, { icon: "headset", color: "#bf5af2", title: NAMES.calls(), subtitle: myCall.sess ? L(`Em call agora · ${placeLabel(myCall.sess)}`, `In a call now · ${placeLabel(myCall.sess)}`) : top ? L(`Mais tempo com ${top.name} (${fmtDur(top.ms)})`, `Most time with ${top.name} (${fmtDur(top.ms)})`) : L("Com quem você mais fica em call", "Who you spend the most time with in calls"), onClick: () => nav.push({ type: "calls" }) })),
     h(Group, null,
       h(NavRow, { icon: "routine", color: "#5e5ce6", title: NAMES.week(), subtitle: L("O que aconteceu nos últimos 7 dias", "What happened in the last 7 days"), onClick: () => nav.push({ type: "week" }) }),
@@ -7256,6 +7375,7 @@ button.dmtt-row:active { background: var(--background-modifier-active, rgba(255,
 .dmtt-row-user { font-weight: 400; font-size: 12.5px; color: var(--c-muted); }
 .dmtt-row-sub { font-size: 12.5px; color: var(--c-muted); overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 .dmtt-aka { margin-top: 2px; font-size: 11.5px; opacity: .8; }
+.dmtt-gf-ico { flex: none; border-radius: 30%; object-fit: cover; display: inline-flex; align-items: center; justify-content: center; background: var(--c-fill, rgba(127,127,127,.2)); font-size: 11px; font-weight: 600; color: var(--c-muted); }
 .dmtt-cs { display: inline-flex; align-items: center; gap: 4px; vertical-align: middle; }
 .dmtt-cs-emoji { width: 16px; height: 16px; object-fit: contain; }
 .dmtt-cs-uni { font-size: 14px; line-height: 1; }
@@ -7592,6 +7712,8 @@ button.dmtt-fr > .dmtt-chev { align-self: center; }
 `;
 
 const SUBS = {
+  GUILD_MEMBERS_CHUNK_BATCH: onMembersChunk,
+  GUILD_MEMBERS_CHUNK: onMembersChunk,
   TYPING_START: onTypingStart,
   MESSAGE_CREATE: onMessageCreate,
   MESSAGE_UPDATE: onceEarly(onMessageUpdate),
@@ -7739,6 +7861,7 @@ module.exports = class Lurk {
       if (!g?.id) return;
       pushItems(ret, [
         ContextMenu.buildItem({ type: "separator" }),
+        ContextMenu.buildItem({ label: NAMES.guildFriends(), action: () => openApp([{ type: "home" }, { type: "guildFriends" }, { type: "guildFriends", guildId: g.id }]) }),
         ContextMenu.buildItem({ type: "toggle", label: L("Ignorar servidor no Lurk", "Ignore server in Lurk"), checked: isIgnoredGuild(g.id), action: () => toggleIgnore("guilds", g.id, g.name) }),
       ]);
     }));
