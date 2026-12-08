@@ -4897,7 +4897,7 @@ function GuildFriendsList({ guildId }) {
     else p = findGuildFriends(guildId, force);
     p.then((r) => { setRes((x) => ({ ...x, [which]: r })); setLoading((l) => ({ ...l, [which]: false })); setProg(null); }, () => { setLoading((l) => ({ ...l, [which]: false })); setProg(null); });
   };
-  React.useEffect(() => { run(tab, false); }, [guildId, tab]);
+  React.useEffect(() => { if (tab === "friends") run(tab, false); }, [guildId, tab]);
   if (tab === "known" && !tagsRef.current) tagsRef.current = knownPeople();
   const st = res[tab];
   const busy = !!loading[tab];
@@ -4915,7 +4915,8 @@ function GuildFriendsList({ guildId }) {
   const n = ids.length;
   const toggleTag = (t) => setTagSel(tagSel.includes(t) ? tagSel.filter((x) => x !== t) : [...tagSel, t]);
   const tagLabelOf = (t) => CONTACT_TAGS.find(([x]) => x === t)?.[1]();
-  const sub = !st && busy ? (isK ? L("Procurando seus conhecidos neste servidor…", "Looking for people you know in this server…") : L("Procurando seus amigos neste servidor…", "Looking for your friends in this server…"))
+  const sub = !st && !busy && tab === "known" ? L("Pessoas com quem você já teve contato", "People you've been in touch with")
+    : !st && busy ? (isK ? L("Procurando seus conhecidos neste servidor…", "Looking for people you know in this server…") : L("Procurando seus amigos neste servidor…", "Looking for your friends in this server…"))
     : isK ? L(`${n} de ${st?.total ?? 0} conhecidos estão aqui`, `${n} of ${st?.total ?? 0} people you know are here`)
     : L(`${n} de ${st?.total ?? 0} amigos estão aqui`, `${n} of ${st?.total ?? 0} friends are here`);
   const count = (x) => (res[x] ? res[x].ids.length : null);
@@ -4934,7 +4935,10 @@ function GuildFriendsList({ guildId }) {
         h("span", { className: "dmtt-row-detail" }, c),
         h("span", { className: `dmtt-check ${activeTags.includes(t) ? "is-on" : ""}` }, activeTags.includes(t) ? "✓" : ""))) : null,
       tagOpen && activeTags.length ? h("button", { className: "dmtt-row dmtt-row-action", onClick: () => setTagSel([]) }, h("span", { className: "dmtt-row-main" }, h("span", { className: "dmtt-row-title" }, L("Limpar filtro", "Clear filter")))) : null) : null,
-    !st && busy ? h(Empty, { icon: "group", title: L("Procurando…", "Looking…") }, prog ? L(`Parte ${prog[0]} de ${prog[1]}`, `Part ${prog[0]} of ${prog[1]}`) : L("Isso leva poucos segundos.", "This takes a few seconds."))
+    isK && !st && !busy ? h(React.Fragment, null,
+      h(Empty, { icon: "group", title: L("Procurar conhecidos aqui?", "Look for people you know here?") }, L("O Lurk vai ver quais pessoas com quem você já teve contato estão neste servidor. Só acontece quando você pedir.", "Lurk will check which people you've been in touch with are in this server. It only happens when you ask.")),
+      h(Group, null, h("button", { className: "dmtt-row dmtt-row-action", onClick: () => run("known", false) }, h("span", { className: "dmtt-row-main" }, h("span", { className: "dmtt-row-title" }, L("Procurar conhecidos", "Look for people you know"))))))
+    : !st && busy ? h(Empty, { icon: "group", title: L("Procurando…", "Looking…") }, prog ? L(`Parte ${prog[0]} de ${prog[1]}`, `Part ${prog[0]} of ${prog[1]}`) : L("Isso leva poucos segundos.", "This takes a few seconds."))
       : !ids.length ? h(Empty, { icon: "group", title: isK ? L("Nenhum conhecido aqui", "Nobody you know here") : L("Nenhum amigo aqui", "No friends here") }, isK ? L("Ninguém com quem você já teve contato está neste servidor.", "Nobody you've been in touch with is in this server.") : L("Nenhum amigo seu está neste servidor.", "None of your friends are in this server."))
       : !shown.length && activeTags.length ? h(Empty, { icon: "group", title: L("Ninguém com essas etiquetas", "Nobody with these tags") }, L("Desmarque alguma etiqueta pra ver mais pessoas.", "Uncheck a tag to see more people."))
       : h(Group, { footer: st?.partial ? L("O Discord não respondeu a tempo sobre algumas pessoas, então pode faltar alguém. Tente procurar de novo.", "Discord didn't answer in time about some people, so someone may be missing. Try looking again.") : null },
