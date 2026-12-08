@@ -53,6 +53,8 @@ const UPDATE_KEYS = [
 
 const CHANGELOG = [
   { version: "2.18.0", items: [
+    ["new", "Amigos neste servidor › Conhecidos: além dos amigos, mostra as pessoas com quem você já teve contato e que estão no servidor (conversas no privado, grupos, solicitações de mensagem, calls, quem digitou e apagou, menções, reações e ex-amigos), com uma etiqueta dizendo de onde você conhece cada uma. Pedidos de amizade e bloqueados ficam de fora.", "Friends in this server › People you know: besides friends, shows people you've been in touch with who are in the server (DMs, group chats, message requests, calls, typed & quit, mentions, reactions and former friends), with a tag saying where you know each one from. Friend requests and blocked users are left out."],
+    ["new", "Conversas fechadas: o Lurk passa a lembrar de todo mundo que aparece nas suas conversas no privado, mesmo depois de você fechar, e dá pra importar as conversas antigas do pacote de dados do Discord (o Lurk lê só quem estava em cada conversa, nunca as mensagens).", "Closed conversations: Lurk now remembers everyone who shows up in your DMs, even after you close them, and you can import old conversations from the Discord data package (Lurk only reads who was in each conversation, never the messages)."],
     ["new", "Amigos neste servidor: escolha um servidor seu (no Início ou com o botão direito no servidor) e veja todos os seus amigos que estão nele, mesmo em servidor grande. Mostra quem está online, o apelido no servidor e desde quando cada um está lá; tocar abre o perfil.", "Friends in this server: pick one of your servers (from Home or by right-clicking the server) and see every friend of yours who's in it, even in big servers. Shows who's online, their server nickname and since when each one has been there; tapping opens their profile."],
   ] },
   { version: "2.17.2", items: [
@@ -283,6 +285,7 @@ const GuildStore = store("GuildStore");
 const RelationshipStore = store("RelationshipStore");
 const SelectedChannelStore = store("SelectedChannelStore");
 const MessageRequestStore = store("MessageRequestStore");
+const SpamRequestStore = store("SpamMessageRequestStore");
 const PresenceStore = store("PresenceStore");
 const MessageStore = store("MessageStore");
 const VoiceStateStore = store("VoiceStateStore");
@@ -1888,6 +1891,7 @@ function onMessageCreate(action) {
     const ch = ChannelStore?.getChannel?.(channelId);
     const gid = action.guildId || msg.guild_id || ch?.guild_id || null;
     if (isIgnoredPlace(channelId, gid)) return;
+    if (!gid && ch) safe(() => noteContactChannel(ch));
     if (!gid && ch?.type === 1) {
       const other = userId === myId() ? (ch.recipients || []).map((r) => (typeof r === "object" ? r?.id : r))[0] : userId;
       if (other && isVip(other)) safe(() => recordReply(other, userId === myId(), Date.parse(msg.timestamp) || Date.now()));
@@ -4082,6 +4086,7 @@ const firstThrottle = new Map();
 const getFirstContacts = () => (Data.load(k("firstContacts")) || []).filter((e) => e.via !== "message");
 function saveFirstContacts(list) { Data.save(k("firstContacts"), list.slice(0, 2000)); reqBus.emit(); updateBadge(); safe(() => updateFriendsBadge()); }
 function initKnownContacts() {
+  safe(() => scanContactChannels());
   knownContacts.clear();
   for (const id of Data.load(k("knownContacts")) || []) knownContacts.add(id);
   const ids = safe(() => PrivateChannelSortStore?.getPrivateChannelIds?.()) || Object.keys(safe(() => ChannelStore?.getMutablePrivateChannels?.()) || {});
@@ -4675,18 +4680,20 @@ function askMembers(gid, ids) {
     try { sock.send(8, { guild_id: [gid], user_ids: ids, presences: false, nonce: `lurk${Date.now()}` }); } catch { finish(true); }
   });
 }
-async function findGuildFriends(gid, force) {
-  const cached = guildFriendCache.get(gid);
+async function findGuildAmong(gid, tab, people, force, onProgress) {
+  const key = `${gid}:${tab}`;
+  const cached = guildFriendCache.get(key);
   if (cached && !force && !cached.partial && Date.now() - cached.at < 10 * 60000) return cached;
-  const friends = friendIdList();
   const isM = (id) => !!safe(() => GuildMemberStore?.isMember?.(gid, id));
-  const members = new Set(friends.filter(isM));
+  const members = new Set(people.filter(isM));
   const known = members.size;
-  const unknown = friends.filter((id) => !members.has(id));
+  const unknown = people.filter((id) => !members.has(id));
+  const batches = Math.ceil(unknown.length / 100);
   let partial = false, asked = 0, answered = 0;
   for (let i = 0; i < unknown.length; i += 100) {
     const batch = unknown.slice(i, i + 100);
     asked++;
+    safe(() => onProgress?.(asked, batches));
     const r = await askMembers(gid, batch);
     if (!r.timeout) answered++;
     for (const id of r.found) members.add(id);
@@ -4694,11 +4701,133 @@ async function findGuildFriends(gid, force) {
     if (r.timeout && batch.some((id) => !members.has(id) && !r.missing.has(id))) partial = true;
     if (i + 100 < unknown.length) await new Promise((res) => setTimeout(res, 1200));
   }
-  const res = { at: Date.now(), ids: [...members], partial, total: friends.length };
-  guildFriendCache.set(gid, res);
-  diag.guildFriends = { at: new Date().toISOString(), friends: friends.length, known, asked, answered, found: members.size, partial };
+  const res = { at: Date.now(), ids: [...members], partial, total: people.length };
+  guildFriendCache.set(key, res);
+  diag[tab === "known" ? "guildKnown" : "guildFriends"] = { at: new Date().toISOString(), people: people.length, known, asked, answered, found: members.size, partial };
   saveDiag();
   return res;
+}
+const findGuildFriends = (gid, force, onProgress) => findGuildAmong(gid, "friends", friendIdList(), force, onProgress);
+const CONTACT_TAGS = [
+  ["request", () => L("Solicitação de mensagem", "Message request")],
+  ["dm", () => L("Conversa no privado", "Direct message")],
+  ["group", () => L("Grupo", "Group chat")],
+  ["old", () => L("Conversa antiga", "Old conversation")],
+  ["call", () => L("Call com você", "Call with you")],
+  ["typed", () => L("Digitou e apagou", "Typed & quit")],
+  ["mention", () => L("Te mencionou", "Mentioned you")],
+  ["reaction", () => L("Reagiu a você", "Reacted to you")],
+  ["exfriend", () => L("Era seu amigo", "Former friend")],
+];
+const getContactBook = () => Data.load(k("contactBook")) || {};
+let contactBookDirty = null;
+function noteContactChannel(ch) {
+  if (!ch || (ch.type !== 1 && ch.type !== 3) || ch.guild_id) return;
+  const cid = ch.id;
+  if (safe(() => SpamRequestStore?.isSpam?.(cid)) || ch.isSpam) return;
+  const isReq = ch.type === 1 && !!(safe(() => MessageRequestStore?.isMessageRequest?.(cid)) || ch.isMessageRequest);
+  const ids = (ch.recipients || ch.rawRecipients?.map((r) => r.id) || []).map((r) => (typeof r === "object" ? r?.id : r)).filter((id) => id && id !== myId());
+  if (!ids.length) return;
+  const book = contactBookDirty || getContactBook();
+  let ch2 = false;
+  for (const id of ids) {
+    const e = book[id] || (book[id] = {});
+    const kind = ch.type === 3 ? "group" : isReq ? "request" : "dm";
+    if (!e[kind]) { e[kind] = Date.now(); ch2 = true; }
+    if (kind === "dm" && e.request) { delete e.request; ch2 = true; }
+  }
+  if (!ch2) return;
+  if (!contactBookDirty) { contactBookDirty = book; setTimeout(() => { const b = contactBookDirty; contactBookDirty = null; if (b) Data.save(k("contactBook"), b); }, 3000); }
+}
+function scanContactChannels() {
+  const ids = safe(() => PrivateChannelSortStore?.getPrivateChannelIds?.()) || Object.keys(safe(() => ChannelStore?.getMutablePrivateChannels?.()) || {});
+  for (const cid of ids) safe(() => noteContactChannel(ChannelStore?.getChannel?.(cid)));
+}
+function knownPeople() {
+  const map = new Map();
+  const add = (id, tag) => { if (!id || !tag) return; (map.get(id) || map.set(id, new Set()).get(id)).add(tag); };
+  const book = contactBookDirty || getContactBook();
+  for (const [id, e] of Object.entries(book)) for (const [tag] of CONTACT_TAGS) if (e[tag]) add(id, tag);
+  for (const id of knownContacts) if (!map.get(id)?.has("request")) add(id, "dm");
+  for (const t of safe(() => callTotals()) || []) add(t.id, "call");
+  for (const r of getHistory()) add(r.userId, "typed");
+  for (const e of safe(() => loadMentions().events) || []) add(e.userId, e.type === "reaction" ? "reaction" : e.type === "ghost" || e.type === "reply" ? "mention" : null);
+  for (const r of getRemovedFriends()) add(r.userId, "exfriend");
+  for (const id of Object.keys(getVipList())) if (!map.has(id)) map.set(id, new Set());
+  const rel = new Map(relEntries());
+  const me = myId();
+  for (const id of [...map.keys()]) {
+    const t = rel.get(id);
+    if (id === me || t === REL_FRIEND || t === 2) map.delete(id);
+  }
+  return map;
+}
+async function readZipNames(file, want) {
+  const size = file.size;
+  const dv = async (a, b) => new DataView(await file.slice(a, b).arrayBuffer());
+  const tailStart = Math.max(0, size - 65557);
+  const tail = await dv(tailStart, size);
+  let eocd = -1;
+  for (let i = tail.byteLength - 22; i >= 0; i--) if (tail.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
+  if (eocd < 0) throw new Error("zip");
+  let count = tail.getUint16(eocd + 10, true), cdSize = tail.getUint32(eocd + 12, true), cdOff = tail.getUint32(eocd + 16, true);
+  if (cdOff === 0xffffffff || count === 0xffff) {
+    const loc = eocd - 20;
+    if (loc < 0 || tail.getUint32(loc, true) !== 0x07064b50) throw new Error("zip64");
+    const z = Number(tail.getBigUint64(loc + 8, true));
+    const zd = await dv(z, z + 56);
+    count = Number(zd.getBigUint64(32, true)); cdSize = Number(zd.getBigUint64(40, true)); cdOff = Number(zd.getBigUint64(48, true));
+  }
+  const cd = await dv(cdOff, cdOff + cdSize);
+  const dec = new TextDecoder();
+  const out = [];
+  for (let n = 0, p = 0; n < count && p + 46 <= cd.byteLength; n++) {
+    if (cd.getUint32(p, true) !== 0x02014b50) break;
+    const method = cd.getUint16(p + 10, true), nlen = cd.getUint16(p + 28, true), elen = cd.getUint16(p + 30, true), clen = cd.getUint16(p + 32, true);
+    let csize = cd.getUint32(p + 20, true), usize = cd.getUint32(p + 24, true), lho = cd.getUint32(p + 42, true);
+    const name = dec.decode(new Uint8Array(cd.buffer, cd.byteOffset + p + 46, nlen));
+    let q = p + 46 + nlen;
+    const qEnd = q + elen;
+    while (q + 4 <= qEnd) {
+      const hid = cd.getUint16(q, true), hl = cd.getUint16(q + 2, true);
+      if (hid === 1) { let r = q + 4; if (usize === 0xffffffff) { usize = Number(cd.getBigUint64(r, true)); r += 8; } if (csize === 0xffffffff) { csize = Number(cd.getBigUint64(r, true)); r += 8; } if (lho === 0xffffffff) lho = Number(cd.getBigUint64(r, true)); }
+      q += 4 + hl;
+    }
+    if (want(name)) out.push({ name, method, csize, lho });
+    p += 46 + nlen + elen + clen;
+  }
+  const read = async (e) => {
+    const lh = await dv(e.lho, e.lho + 30);
+    const start = e.lho + 30 + lh.getUint16(26, true) + lh.getUint16(28, true);
+    const blob = file.slice(start, start + e.csize);
+    if (e.method === 0) return dec.decode(await blob.arrayBuffer());
+    return dec.decode(await new Response(blob.stream().pipeThrough(new DecompressionStream("deflate-raw"))).arrayBuffer());
+  };
+  return { entries: out, read };
+}
+async function importDataPackage(file) {
+  const { entries, read } = await readZipNames(file, (n) => /(^|\/)messages\/[^/]+\/channel\.json$/i.test(n));
+  const book = getContactBook();
+  const me = myId();
+  let convs = 0;
+  const people = new Set();
+  for (const e of entries) {
+    let ch = null;
+    try { ch = JSON.parse(await read(e)); } catch { continue; }
+    const t = ch?.type;
+    const kind = t === 1 || t === "DM" ? "old" : t === 3 || t === "GROUP_DM" ? "group" : null;
+    if (!kind) continue;
+    const ids = (ch.recipients || []).map((r) => (typeof r === "object" ? r?.id : r)).filter((id) => id && id !== me);
+    if (!ids.length) continue;
+    convs++;
+    for (const id of ids) { const b = book[id] || (book[id] = {}); if (!b[kind]) b[kind] = Date.now(); people.add(id); }
+  }
+  Data.save(k("contactBook"), book);
+  Data.save(k("contactImport"), { at: Date.now(), convs, people: people.size, files: entries.length });
+  for (const key of [...guildFriendCache.keys()]) if (key.endsWith(":known")) guildFriendCache.delete(key);
+  diag.contactImport = { at: new Date().toISOString(), files: entries.length, convs, people: people.size };
+  saveDiag();
+  return { convs, people: people.size, files: entries.length };
 }
 function GuildIcon({ g, size = 30 }) {
   const label = g?.name || "?";
@@ -4723,14 +4852,50 @@ function GuildFriendsScreen() {
         }))
       : h(Empty, { icon: "search", title: L("Nenhum servidor encontrado", "No server found") }, ""));
 }
+function PackageImportRow({ onDone }) {
+  const ref = React.useRef(null);
+  const [busy, setBusy] = React.useState(false);
+  const [msg, setMsg] = React.useState(null);
+  const last = Data.load(k("contactImport"));
+  const pick = async (ev) => {
+    const f = ev.target.files?.[0];
+    ev.target.value = "";
+    if (!f) return;
+    setBusy(true); setMsg(null);
+    try {
+      const r = await importDataPackage(f);
+      setMsg(r.convs ? L(`${r.people} ${plural(r.people, "pessoa", "pessoas")} de ${r.convs} ${plural(r.convs, "conversa", "conversas")} importadas.`, `${r.people} ${plural(r.people, "person", "people")} from ${r.convs} ${plural(r.convs, "conversation", "conversations")} imported.`) : L("Não achei conversas nesse arquivo. Confira se é o pacote de dados do Discord com \"Mensagens\" marcado.", "No conversations found in this file. Check it's the Discord data package with \"Messages\" selected."));
+      safe(() => onDone?.());
+    } catch (e) { Logger.error("import", e); setMsg(L("Não consegui ler esse arquivo. Use o .zip do pacote de dados do Discord, sem extrair.", "Couldn't read this file. Use the Discord data package .zip, without extracting it.")); }
+    setBusy(false);
+  };
+  return h(Group, { footer: msg || L("No pacote de dados do Discord (Configurações › Dados e privacidade › Solicitar dados) estão todas as conversas em que você mandou mensagem, até as fechadas. O Lurk lê só quem estava em cada conversa, nunca as mensagens.", "The Discord data package (Settings › Data & Privacy › Request data) has every conversation you've sent a message in, even closed ones. Lurk only reads who was in each one, never the messages.") },
+    h("input", { ref, type: "file", accept: ".zip", style: { display: "none" }, onChange: pick }),
+    h("button", { className: "dmtt-row dmtt-row-action", disabled: busy, onClick: () => ref.current?.click() },
+      h("span", { className: "dmtt-row-main" },
+        h("span", { className: "dmtt-row-title" }, busy ? L("Importando…", "Importing…") : L("Importar conversas antigas", "Import old conversations")),
+        last ? h("span", { className: "dmtt-row-sub" }, L(`Última importação: ${fmtDateOnly(last.at)} · ${last.people} pessoas`, `Last import: ${fmtDateOnly(last.at)} · ${last.people} people`)) : null)));
+}
 function GuildFriendsList({ guildId }) {
   useBus(friendsBus, vipBus);
   useTicker(60000);
+  const [tab, setTab] = useNavState("gfTab", "friends");
   const [q, setQ] = useNavState("gfQ2", "");
-  const [st, setSt] = React.useState(() => guildFriendCache.get(guildId) || null);
-  const [loading, setLoading] = React.useState(false);
-  const run = (force) => { setLoading(true); findGuildFriends(guildId, force).then((r) => { setSt(r); setLoading(false); }, () => setLoading(false)); };
-  React.useEffect(() => { run(false); }, [guildId]);
+  const [res, setRes] = React.useState(() => ({ friends: guildFriendCache.get(`${guildId}:friends`) || null, known: guildFriendCache.get(`${guildId}:known`) || null }));
+  const [loading, setLoading] = React.useState({});
+  const [prog, setProg] = React.useState(null);
+  const tagsRef = React.useRef(null);
+  const run = (which, force) => {
+    setLoading((l) => ({ ...l, [which]: true }));
+    let p;
+    if (which === "known") { const map = knownPeople(); tagsRef.current = map; p = findGuildAmong(guildId, "known", [...map.keys()], force, (a, b) => setProg(b > 1 ? [a, b] : null)); }
+    else p = findGuildFriends(guildId, force);
+    p.then((r) => { setRes((x) => ({ ...x, [which]: r })); setLoading((l) => ({ ...l, [which]: false })); setProg(null); }, () => { setLoading((l) => ({ ...l, [which]: false })); setProg(null); });
+  };
+  React.useEffect(() => { run(tab, false); }, [guildId, tab]);
+  if (tab === "known" && !tagsRef.current) tagsRef.current = knownPeople();
+  const st = res[tab];
+  const busy = !!loading[tab];
   const g = safe(() => GuildStore?.getGuild?.(guildId));
   const statusOf = (id) => safe(() => PresenceStore?.getStatus?.(id)) || "offline";
   const rank = (s0) => (s0 === "online" ? 0 : s0 === "dnd" ? 1 : s0 === "idle" ? 2 : 3);
@@ -4738,26 +4903,33 @@ function GuildFriendsList({ guildId }) {
   const query = normalize(q.trim());
   const shown = query ? ids.filter((id) => normalize(`${nameOf(id)} ${usernameOf(id) || ""} ${safe(() => GuildMemberStore?.getMember?.(guildId, id)?.nick) || ""}`).includes(query)) : ids;
   const n = ids.length;
-  const sub = !st && loading ? L("Procurando seus amigos neste servidor…", "Looking for your friends in this server…")
+  const isK = tab === "known";
+  const sub = !st && busy ? (isK ? L("Procurando seus conhecidos neste servidor…", "Looking for people you know in this server…") : L("Procurando seus amigos neste servidor…", "Looking for your friends in this server…"))
+    : isK ? L(`${n} de ${st?.total ?? 0} conhecidos estão aqui`, `${n} of ${st?.total ?? 0} people you know are here`)
     : L(`${n} de ${st?.total ?? 0} amigos estão aqui`, `${n} of ${st?.total ?? 0} friends are here`);
+  const count = (x) => (res[x] ? res[x].ids.length : null);
   return h(React.Fragment, null,
     h(LargeTitle, { title: g?.name || NAMES.guildFriends(), subtitle: sub, right: h(GuildIcon, { g, size: 40 }) }),
-    ids.length > 8 ? h(Search, { value: q, onChange: setQ, placeholder: L("Buscar amigo", "Search friend") }) : null,
-    !st && loading ? h(Empty, { icon: "group", title: L("Procurando…", "Looking…") }, L("Isso leva poucos segundos.", "This takes a few seconds."))
-      : !ids.length ? h(Empty, { icon: "group", title: L("Nenhum amigo aqui", "No friends here") }, L("Nenhum amigo seu está neste servidor.", "None of your friends are in this server."))
-      : h(Group, { footer: st?.partial ? L("O Discord não respondeu a tempo sobre alguns amigos, então pode faltar alguém. Tente procurar de novo.", "Discord didn't answer in time about some friends, so someone may be missing. Try looking again.") : null },
+    h(Segmented, { value: tab, onChange: setTab, options: [["friends", L("Amigos", "Friends"), count("friends")], ["known", L("Conhecidos", "People you know"), count("known")]] }),
+    ids.length > 8 ? h(Search, { value: q, onChange: setQ, placeholder: isK ? L("Buscar pessoa", "Search person") : L("Buscar amigo", "Search friend") }) : null,
+    !st && busy ? h(Empty, { icon: "group", title: L("Procurando…", "Looking…") }, prog ? L(`Parte ${prog[0]} de ${prog[1]}`, `Part ${prog[0]} of ${prog[1]}`) : L("Isso leva poucos segundos.", "This takes a few seconds."))
+      : !ids.length ? h(Empty, { icon: "group", title: isK ? L("Nenhum conhecido aqui", "Nobody you know here") : L("Nenhum amigo aqui", "No friends here") }, isK ? L("Ninguém com quem você já teve contato está neste servidor.", "Nobody you've been in touch with is in this server.") : L("Nenhum amigo seu está neste servidor.", "None of your friends are in this server."))
+      : h(Group, { footer: st?.partial ? L("O Discord não respondeu a tempo sobre algumas pessoas, então pode faltar alguém. Tente procurar de novo.", "Discord didn't answer in time about some people, so someone may be missing. Try looking again.") : null },
           shown.map((id) => {
             const m = safe(() => GuildMemberStore?.getMember?.(guildId, id));
             const joined = tsOf(m?.joinedAt);
             const nm = nameOf(id);
+            const tags = isK ? CONTACT_TAGS.filter(([t]) => tagsRef.current?.get(id)?.has(t)) : [];
             return h("button", { key: id, className: "dmtt-row", onClick: () => openProfile(id) },
               h(Avatar, { userId: id, size: 36, status: statusOf(id) }),
               h("span", { className: "dmtt-row-main" },
                 h("span", { className: "dmtt-row-title" }, nm, isVip(id) ? h("span", { style: { marginLeft: 6 } }, h(VipBadge, null)) : null),
-                h("span", { className: "dmtt-row-sub" }, joinNodes([usernameOf(id) ? `@${usernameOf(id)}` : null, m?.nick && m.nick !== nm ? L(`apelido: ${m.nick}`, `nickname: ${m.nick}`) : null, joined ? L(`no servidor desde ${fmtDateOnly(joined)}`, `in the server since ${fmtDateOnly(joined)}`) : null].filter(Boolean)))),
+                h("span", { className: "dmtt-row-sub" }, joinNodes([usernameOf(id) ? `@${usernameOf(id)}` : null, m?.nick && m.nick !== nm ? L(`apelido: ${m.nick}`, `nickname: ${m.nick}`) : null, joined ? L(`no servidor desde ${fmtDateOnly(joined)}`, `in the server since ${fmtDateOnly(joined)}`) : null].filter(Boolean))),
+                tags.length ? h("span", { className: "dmtt-ctags" }, tags.map(([t, label]) => h("span", { key: t, className: `dmtt-tag ${t === "request" ? "is-red" : ""}` }, label()))) : null),
               h("span", { className: "dmtt-chev" }, h(Icon, { d: ICON_CHEVRON, size: 14 })));
           })),
-    st ? h(Group, null, h("button", { className: "dmtt-row dmtt-row-action", disabled: loading, onClick: () => run(true) }, h("span", { className: "dmtt-row-main" }, h("span", { className: "dmtt-row-title" }, loading ? L("Procurando…", "Looking…") : L("Procurar de novo", "Look again"))))) : null);
+    st ? h(Group, null, h("button", { className: "dmtt-row dmtt-row-action", disabled: busy, onClick: () => run(tab, true) }, h("span", { className: "dmtt-row-main" }, h("span", { className: "dmtt-row-title" }, busy ? (prog ? L(`Procurando… ${prog[0]} de ${prog[1]}`, `Looking… ${prog[0]} of ${prog[1]}`) : L("Procurando…", "Looking…")) : L("Procurar de novo", "Look again"))))) : null,
+    isK ? h(PackageImportRow, { onDone: () => { tagsRef.current = null; run("known", true); } }) : null);
 }
 function shouldWelcome() {
   if (Data.load("welcomed")) return false;
@@ -7375,6 +7547,7 @@ button.dmtt-row:active { background: var(--background-modifier-active, rgba(255,
 .dmtt-row-user { font-weight: 400; font-size: 12.5px; color: var(--c-muted); }
 .dmtt-row-sub { font-size: 12.5px; color: var(--c-muted); overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 .dmtt-aka { margin-top: 2px; font-size: 11.5px; opacity: .8; }
+.dmtt-ctags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
 .dmtt-gf-ico { flex: none; border-radius: 30%; object-fit: cover; display: inline-flex; align-items: center; justify-content: center; background: var(--c-fill, rgba(127,127,127,.2)); font-size: 11px; font-weight: 600; color: var(--c-muted); }
 .dmtt-cs { display: inline-flex; align-items: center; gap: 4px; vertical-align: middle; }
 .dmtt-cs-emoji { width: 16px; height: 16px; object-fit: contain; }
