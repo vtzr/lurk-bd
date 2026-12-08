@@ -53,7 +53,7 @@ const UPDATE_KEYS = [
 
 const CHANGELOG = [
   { version: "2.18.0", items: [
-    ["new", "Amigos neste servidor › Conhecidos: além dos amigos, mostra as pessoas com quem você já teve contato e que estão no servidor (conversas no privado, grupos, solicitações de mensagem, calls, quem digitou e apagou, menções, reações e ex-amigos), com uma etiqueta dizendo de onde você conhece cada uma. Pedidos de amizade e bloqueados ficam de fora.", "Friends in this server › People you know: besides friends, shows people you've been in touch with who are in the server (DMs, group chats, message requests, calls, typed & quit, mentions, reactions and former friends), with a tag saying where you know each one from. Friend requests and blocked users are left out."],
+    ["new", "Amigos neste servidor › Conhecidos: além dos amigos, mostra as pessoas com quem você já teve contato e que estão no servidor (conversas no privado, grupos, solicitações de mensagem, calls, quem digitou e apagou, menções, reações e ex-amigos), com uma etiqueta dizendo de onde você conhece cada uma. Quem você bloqueou também aparece, com a etiqueta Bloqueado. Dá pra filtrar a lista por etiqueta, marcando uma ou mais; sem nenhuma marcada, mostra todo mundo. Pedidos de amizade pendentes ficam de fora.", "Friends in this server › People you know: besides friends, shows people you've been in touch with who are in the server (DMs, group chats, message requests, calls, typed & quit, mentions, reactions and former friends), with a tag saying where you know each one from. People you blocked show up too, tagged Blocked. You can filter the list by tag, checking one or more; with none checked, everyone shows. Pending friend requests are left out."],
     ["new", "Conversas fechadas: o Lurk passa a lembrar de todo mundo que aparece nas suas conversas no privado, mesmo depois de você fechar, e dá pra importar as conversas antigas do pacote de dados do Discord (o Lurk lê só quem estava em cada conversa, nunca as mensagens).", "Closed conversations: Lurk now remembers everyone who shows up in your DMs, even after you close them, and you can import old conversations from the Discord data package (Lurk only reads who was in each conversation, never the messages)."],
     ["new", "Amigos neste servidor: escolha um servidor seu (no Início ou com o botão direito no servidor) e veja todos os seus amigos que estão nele, mesmo em servidor grande. Mostra quem está online, o apelido no servidor e desde quando cada um está lá; tocar abre o perfil.", "Friends in this server: pick one of your servers (from Home or by right-clicking the server) and see every friend of yours who's in it, even in big servers. Shows who's online, their server nickname and since when each one has been there; tapping opens their profile."],
   ] },
@@ -4718,7 +4718,9 @@ const CONTACT_TAGS = [
   ["mention", () => L("Te mencionou", "Mentioned you")],
   ["reaction", () => L("Reagiu a você", "Reacted to you")],
   ["exfriend", () => L("Era seu amigo", "Former friend")],
+  ["blocked", () => L("Bloqueado", "Blocked")],
 ];
+const CONTACT_TAG_CLASS = { request: "is-red", blocked: "is-orange" };
 const getContactBook = () => Data.load(k("contactBook")) || {};
 let contactBookDirty = null;
 function noteContactChannel(ch) {
@@ -4755,10 +4757,11 @@ function knownPeople() {
   for (const r of getRemovedFriends()) add(r.userId, "exfriend");
   for (const id of Object.keys(getVipList())) if (!map.has(id)) map.set(id, new Set());
   const rel = new Map(relEntries());
+  for (const [id, t] of rel) if (t === 2) add(id, "blocked");
   const me = myId();
   for (const id of [...map.keys()]) {
     const t = rel.get(id);
-    if (id === me || t === REL_FRIEND || t === 2) map.delete(id);
+    if (id === me || t === REL_FRIEND) map.delete(id);
   }
   return map;
 }
@@ -4885,6 +4888,8 @@ function GuildFriendsList({ guildId }) {
   const [loading, setLoading] = React.useState({});
   const [prog, setProg] = React.useState(null);
   const tagsRef = React.useRef(null);
+  const [tagSel, setTagSel] = useNavState("gfTags", []);
+  const [tagOpen, setTagOpen] = useNavState("gfTagsOpen", false);
   const run = (which, force) => {
     setLoading((l) => ({ ...l, [which]: true }));
     let p;
@@ -4901,9 +4906,15 @@ function GuildFriendsList({ guildId }) {
   const rank = (s0) => (s0 === "online" ? 0 : s0 === "dnd" ? 1 : s0 === "idle" ? 2 : 3);
   const ids = (st?.ids || []).slice().sort((a, b) => rank(statusOf(a)) - rank(statusOf(b)) || nameOf(a).localeCompare(nameOf(b)));
   const query = normalize(q.trim());
-  const shown = query ? ids.filter((id) => normalize(`${nameOf(id)} ${usernameOf(id) || ""} ${safe(() => GuildMemberStore?.getMember?.(guildId, id)?.nick) || ""}`).includes(query)) : ids;
-  const n = ids.length;
   const isK = tab === "known";
+  const tagsOf = (id) => tagsRef.current?.get(id);
+  const tagCounts = isK ? CONTACT_TAGS.map(([t, label]) => [t, label, ids.filter((id) => tagsOf(id)?.has(t)).length]).filter(([, , c]) => c) : [];
+  const activeTags = isK ? tagSel.filter((t) => tagCounts.some(([x]) => x === t)) : [];
+  const byTag = activeTags.length ? ids.filter((id) => activeTags.some((t) => tagsOf(id)?.has(t))) : ids;
+  const shown = query ? byTag.filter((id) => normalize(`${nameOf(id)} ${usernameOf(id) || ""} ${safe(() => GuildMemberStore?.getMember?.(guildId, id)?.nick) || ""}`).includes(query)) : byTag;
+  const n = ids.length;
+  const toggleTag = (t) => setTagSel(tagSel.includes(t) ? tagSel.filter((x) => x !== t) : [...tagSel, t]);
+  const tagLabelOf = (t) => CONTACT_TAGS.find(([x]) => x === t)?.[1]();
   const sub = !st && busy ? (isK ? L("Procurando seus conhecidos neste servidor…", "Looking for people you know in this server…") : L("Procurando seus amigos neste servidor…", "Looking for your friends in this server…"))
     : isK ? L(`${n} de ${st?.total ?? 0} conhecidos estão aqui`, `${n} of ${st?.total ?? 0} people you know are here`)
     : L(`${n} de ${st?.total ?? 0} amigos estão aqui`, `${n} of ${st?.total ?? 0} friends are here`);
@@ -4912,20 +4923,32 @@ function GuildFriendsList({ guildId }) {
     h(LargeTitle, { title: g?.name || NAMES.guildFriends(), subtitle: sub, right: h(GuildIcon, { g, size: 40 }) }),
     h(Segmented, { value: tab, onChange: setTab, options: [["friends", L("Amigos", "Friends"), count("friends")], ["known", L("Conhecidos", "People you know"), count("known")]] }),
     ids.length > 8 ? h(Search, { value: q, onChange: setQ, placeholder: isK ? L("Buscar pessoa", "Search person") : L("Buscar amigo", "Search friend") }) : null,
+    isK && tagCounts.length ? h(Group, null,
+      h("button", { className: "dmtt-row", "aria-expanded": !!tagOpen, onClick: () => setTagOpen(!tagOpen) },
+        h("span", { className: "dmtt-row-main" },
+          h("span", { className: "dmtt-row-title" }, L("Filtrar por etiqueta", "Filter by tag")),
+          h("span", { className: "dmtt-row-sub" }, activeTags.length ? activeTags.map(tagLabelOf).join(", ") : L("Mostrando todas", "Showing all"))),
+        h("span", { className: `dmtt-chev dmtt-gf-chev ${tagOpen ? "is-open" : ""}` }, h(Icon, { d: ICON_CHEVRON, size: 14 }))),
+      tagOpen ? tagCounts.map(([t, label, c]) => h("button", { key: t, className: "dmtt-row", role: "checkbox", "aria-checked": activeTags.includes(t), onClick: () => toggleTag(t) },
+        h("span", { className: "dmtt-row-main" }, h("span", { className: "dmtt-row-title" }, h("span", { className: `dmtt-tag ${CONTACT_TAG_CLASS[t] || ""}` }, label()))),
+        h("span", { className: "dmtt-row-detail" }, c),
+        h("span", { className: `dmtt-check ${activeTags.includes(t) ? "is-on" : ""}` }, activeTags.includes(t) ? "✓" : ""))) : null,
+      tagOpen && activeTags.length ? h("button", { className: "dmtt-row dmtt-row-action", onClick: () => setTagSel([]) }, h("span", { className: "dmtt-row-main" }, h("span", { className: "dmtt-row-title" }, L("Limpar filtro", "Clear filter")))) : null) : null,
     !st && busy ? h(Empty, { icon: "group", title: L("Procurando…", "Looking…") }, prog ? L(`Parte ${prog[0]} de ${prog[1]}`, `Part ${prog[0]} of ${prog[1]}`) : L("Isso leva poucos segundos.", "This takes a few seconds."))
       : !ids.length ? h(Empty, { icon: "group", title: isK ? L("Nenhum conhecido aqui", "Nobody you know here") : L("Nenhum amigo aqui", "No friends here") }, isK ? L("Ninguém com quem você já teve contato está neste servidor.", "Nobody you've been in touch with is in this server.") : L("Nenhum amigo seu está neste servidor.", "None of your friends are in this server."))
+      : !shown.length && activeTags.length ? h(Empty, { icon: "group", title: L("Ninguém com essas etiquetas", "Nobody with these tags") }, L("Desmarque alguma etiqueta pra ver mais pessoas.", "Uncheck a tag to see more people."))
       : h(Group, { footer: st?.partial ? L("O Discord não respondeu a tempo sobre algumas pessoas, então pode faltar alguém. Tente procurar de novo.", "Discord didn't answer in time about some people, so someone may be missing. Try looking again.") : null },
           shown.map((id) => {
             const m = safe(() => GuildMemberStore?.getMember?.(guildId, id));
             const joined = tsOf(m?.joinedAt);
             const nm = nameOf(id);
-            const tags = isK ? CONTACT_TAGS.filter(([t]) => tagsRef.current?.get(id)?.has(t)) : [];
+            const tags = isK ? CONTACT_TAGS.filter(([t]) => tagsOf(id)?.has(t)) : [];
             return h("button", { key: id, className: "dmtt-row", onClick: () => openProfile(id) },
               h(Avatar, { userId: id, size: 36, status: statusOf(id) }),
               h("span", { className: "dmtt-row-main" },
                 h("span", { className: "dmtt-row-title" }, nm, isVip(id) ? h("span", { style: { marginLeft: 6 } }, h(VipBadge, null)) : null),
                 h("span", { className: "dmtt-row-sub" }, joinNodes([usernameOf(id) ? `@${usernameOf(id)}` : null, m?.nick && m.nick !== nm ? L(`apelido: ${m.nick}`, `nickname: ${m.nick}`) : null, joined ? L(`no servidor desde ${fmtDateOnly(joined)}`, `in the server since ${fmtDateOnly(joined)}`) : null].filter(Boolean))),
-                tags.length ? h("span", { className: "dmtt-ctags" }, tags.map(([t, label]) => h("span", { key: t, className: `dmtt-tag ${t === "request" ? "is-red" : ""}` }, label()))) : null),
+                tags.length ? h("span", { className: "dmtt-ctags" }, tags.map(([t, label]) => h("span", { key: t, className: `dmtt-tag ${CONTACT_TAG_CLASS[t] || ""}` }, label()))) : null),
               h("span", { className: "dmtt-chev" }, h(Icon, { d: ICON_CHEVRON, size: 14 })));
           })),
     st ? h(Group, null, h("button", { className: "dmtt-row dmtt-row-action", disabled: busy, onClick: () => run(tab, true) }, h("span", { className: "dmtt-row-main" }, h("span", { className: "dmtt-row-title" }, busy ? (prog ? L(`Procurando… ${prog[0]} de ${prog[1]}`, `Looking… ${prog[0]} of ${prog[1]}`) : L("Procurando…", "Looking…")) : L("Procurar de novo", "Look again"))))) : null,
@@ -7548,6 +7571,8 @@ button.dmtt-row:active { background: var(--background-modifier-active, rgba(255,
 .dmtt-row-sub { font-size: 12.5px; color: var(--c-muted); overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 .dmtt-aka { margin-top: 2px; font-size: 11.5px; opacity: .8; }
 .dmtt-ctags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+.dmtt-gf-chev { transition: transform .15s ease; }
+.dmtt-gf-chev.is-open { transform: rotate(90deg); }
 .dmtt-gf-ico { flex: none; border-radius: 30%; object-fit: cover; display: inline-flex; align-items: center; justify-content: center; background: var(--c-fill, rgba(127,127,127,.2)); font-size: 11px; font-weight: 600; color: var(--c-muted); }
 .dmtt-cs { display: inline-flex; align-items: center; gap: 4px; vertical-align: middle; }
 .dmtt-cs-emoji { width: 16px; height: 16px; object-fit: contain; }
