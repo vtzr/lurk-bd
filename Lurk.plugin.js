@@ -53,7 +53,8 @@ const UPDATE_KEYS = [
 
 const CHANGELOG = [
   { version: "2.18.2", items: [
-    ["fixed", "Lista VIP: se o VIP trocou de plataforma enquanto o Discord ou o Lurk estavam fechados ou atualizando, o Lurk agora percebe a diferença ao abrir e registra a troca, em vez de continuar mostrando a plataforma antiga no histórico.", "VIP list: if a VIP switched platform while Discord or Lurk was closed or updating, Lurk now notices the difference when it starts and logs the switch, instead of keeping the old platform in the history."],
+    ["fixed", "Lista VIP: a troca de plataforma agora aparece no mesmo registro do status, em vez de virar um item separado. Ex.: \"Ativou não perturbar · há 1 h · celular → PC às 20:31\". Assim continua dando pra ver há quanto tempo a pessoa está online, e as trocas que já tinham sido registradas separadas foram juntadas.", "VIP list: a platform switch now shows in the same entry as the status instead of as a separate item. E.g. \"Turned on Do Not Disturb · 1 h ago · mobile → desktop at 20:31\". That way you can still see how long they've been online, and switches already logged separately were merged."],
+    ["fixed", "Lista VIP: se o VIP trocou de plataforma enquanto o Discord ou o Lurk estavam fechados ou atualizando, o Lurk agora percebe a diferença ao abrir e registra a troca.", "VIP list: if a VIP switched platform while Discord or Lurk was closed or updating, Lurk now notices the difference when it starts and logs the switch."],
   ] },
   { version: "2.18.1", items: [
     ["fixed", "Lista VIP: quando o VIP troca de plataforma sem mudar o status, como quem está no celular e liga o PC, o Lurk agora registra a troca no Status, no Dia e no histórico, mostrando de onde pra onde ele foi (ex.: \"Trocou do celular pro PC\" ou \"Entrou também pelo PC\"). Antes ficava aparecendo a plataforma antiga até o status mudar. Uma troca só conta depois de 1 minuto, pra não registrar piscadas.", "VIP list: when a VIP switches platform without changing status, like someone on mobile who turns on their PC, Lurk now logs the switch in Status, Day and history, showing where they went from and to (e.g. \"Switched from mobile to desktop\" or \"Also came on from desktop\"). Before, the old platform kept showing until their status changed. A switch only counts after 1 minute, so blips aren't logged."],
@@ -2666,10 +2667,11 @@ const devLogged = new Map();
 const devPending = new Map();
 const devKey = (list) => [...new Set(list || [])].sort().join(",");
 function lastLoggedDevices(id, status) {
-  const e = loadVip().events.find((x) => x.userId === id && (x.type === "presence" || x.type === "device"));
-  if (!e) return null;
-  if (e.type === "presence" ? e.to !== status : e.status !== status) return null;
-  return Array.isArray(e.devices) && e.devices.length ? e.devices.slice() : null;
+  const e = loadVip().events.find((x) => x.userId === id && x.type === "presence");
+  if (!e || e.to !== status) return null;
+  const last = e.devChanges?.[e.devChanges.length - 1];
+  const list = last ? last.devices : e.devices;
+  return Array.isArray(list) && list.length ? list.slice() : null;
 }
 function devDiag(id, p) {
   const raw = safe(() => PresenceStore.getClientStatus?.(id)) || safe(() => PresenceStore.getState?.()?.clientStatuses?.[id]) || null;
@@ -2695,8 +2697,40 @@ function devConfirm(id, key) {
   const from = devLogged.get(id) || [];
   if (devKey(from) === key) return;
   devLogged.set(id, p.devices.slice());
-  addVipEvent({ type: "device", userId: id, at: Date.now(), status: p.status, from: from.slice(), devices: p.devices.slice() });
+  const d = loadVip();
+  const open = d.events.find((x) => x.userId === id && x.type === "presence");
+  if (!open || open.to !== p.status) return;
+  (open.devChanges ||= []).push({ at: Date.now(), from: from.slice(), devices: p.devices.slice() });
+  if (open.devChanges.length > 20) open.devChanges = open.devChanges.slice(-20);
+  saveVipSoon("events");
 }
+function foldDeviceEvents() {
+  const d = loadVip();
+  if (!d.events.some((e) => e.type === "device")) return;
+  const out = [];
+  for (let i = 0; i < d.events.length; i++) {
+    const e = d.events[i];
+    if (e.type !== "device") { out.push(e); continue; }
+    const open = d.events.slice(i + 1).find((x) => x.userId === e.userId && x.type === "presence");
+    if (open && open.to === e.status) (open.devChanges ||= []).unshift({ at: e.at, from: e.from || [], devices: e.devices || [] });
+  }
+  for (const e of out) if (e.devChanges?.length > 1) e.devChanges.sort((a, b) => a.at - b.at);
+  d.events = out;
+  saveVipSoon("events");
+}
+function DeviceTrail({ e }) {
+  const ch = e.devChanges;
+  if (!ch?.length) return e.devices?.length ? h(Devices, { devices: e.devices }) : null;
+  const last = ch[ch.length - 1];
+  return h("span", { className: "dmtt-devchange", title: ch.map((c) => `${fmtHM(c.at)} · ${deviceChangeText(c)}`).join("\n") },
+    h(Devices, { devices: e.devices }), h("span", { className: "dmtt-devchange-arrow" }, "→"), h(Devices, { devices: last.devices }),
+    h("span", { className: "dmtt-devchange-at" }, L(`às ${fmtHM(last.at)}`, `at ${fmtHM(last.at)}`)));
+}
+const deviceTrailText = (e) => {
+  const ch = e.devChanges;
+  if (!ch?.length) return e.devices?.length ? fmtDevices(e.devices) : null;
+  return ch.reduce((acc, c) => `${acc} → ${fmtDevices(c.devices)} ${L("às", "at")} ${fmtHM(c.at)}`, fmtDevices(e.devices));
+};
 const DEV_WORD = labelMap(
   { desktop: "PC", mobile: "celular", web: "navegador", embedded: "console", vr: "VR" },
   { desktop: "desktop", mobile: "mobile", web: "browser", embedded: "console", vr: "VR" });
@@ -4104,7 +4138,7 @@ const unseenReqs = (seen) => getCanceledReqs().filter((r) => (r.canceledAt || 0)
 const unseenDeclined = (seen) => getDeclinedSent().filter((r) => (r.declinedAt || r.noticedAt || 0) > seen).length;
 const unseenGaveUp = (get) => unseenFirst(get("contacts:first")) + unseenReqs(get("contacts:requests")) + unseenDeclined(get("contacts:declined"));
 const unseenVipMsgs = (seen) => vipFeedItems().filter((m) => activityAt(m) > seen).length;
-const unseenStatus = (seen) => loadVip().events.filter((e) => (e.type === "presence" || e.type === "invisible" || e.type === "device") && isVip(e.userId) && e.at > seen).length;
+const unseenStatus = (seen) => loadVip().events.filter((e) => (e.type === "presence" || e.type === "invisible") && isVip(e.userId) && e.at > seen).length;
 function vipVoiceSessions() {
   const live = [...vipVoice.values()].filter((v) => isVip(v.userId)).map((v) => ({ v, live: true }));
   const fin = (loadVip().voice || []).filter((v) => isVip(v.userId)).map((v) => ({ v, live: false }));
@@ -5819,7 +5853,7 @@ function StatusFeed() {
   const ids = Object.keys(list);
   const [who, setWho] = useNavState("statusWho", "all");
   const [limit, setLimit] = React.useState(60);
-  const events = loadVip().events.filter((e) => ids.includes(e.userId) && (e.type === "presence" || e.type === "invisible" || e.type === "device") && (who === "all" || e.userId === who));
+  const events = loadVip().events.filter((e) => ids.includes(e.userId) && (e.type === "presence" || e.type === "invisible") && (who === "all" || e.userId === who));
   const byUser = new Map();
   for (const e of loadVip().events) if (e.type === "presence") { (byUser.get(e.userId) || byUser.set(e.userId, []).get(e.userId)).push(e); }
   const durationOf = (e) => {
@@ -5837,13 +5871,12 @@ function StatusFeed() {
     filter,
     events.length ? h(DayList, { items: events.slice(0, limit), getTime: (e) => e.at, render: (e, i) => {
       const name = nameOf(e.userId, list[e.userId] || {});
-      const text = (e.type === "invisible" ? L("visto invisível", "seen while invisible") : e.type === "device" ? deviceChangeText(e) : (PRESENCE_VERB[e.to] || e.to)).replace(/^./, (c) => c.toLowerCase());
+      const text = (e.type === "invisible" ? L("visto invisível", "seen while invisible") : (PRESENCE_VERB[e.to] || e.to)).replace(/^./, (c) => c.toLowerCase());
       const meta = e.type === "invisible"
         ? invisViaText(e, false)
-        : e.type === "device" ? h(DeviceChange, { e })
-        : joinNodes([durationOf(e), e.devices?.length && e.to !== "offline" ? h(Devices, { devices: e.devices }) : null]);
+        : joinNodes([durationOf(e), e.to !== "offline" ? h(DeviceTrail, { e }) : null]);
       return h(Flash, { key: `${e.userId}-${e.at}-${i}`, isNew: e.at > seenSnap("vipHist:status") }, h("button", { className: "dmtt-row", onClick: () => nav.push({ type: "vipPerson", userId: e.userId }) },
-        h("span", { className: `dmtt-tl-dot ${e.type === "invisible" ? "dmtt-dot-invisible" : `dmtt-dot-${e.type === "device" ? e.status : e.to}`}` }),
+        h("span", { className: `dmtt-tl-dot ${e.type === "invisible" ? "dmtt-dot-invisible" : `dmtt-dot-${e.to}`}` }),
         h(Avatar, { userId: e.userId, size: 28 }),
         h("span", { className: "dmtt-row-main" },
           h("span", { className: "dmtt-row-title" }, h("span", { className: "dmtt-num dmtt-time-lead" }, fmtHM(e.at)), name, h("span", { className: "dmtt-card-action" }, ` ${text}`)),
@@ -6154,11 +6187,8 @@ function VipScreen() {
 const PRESENCE_VERB = labelMap(
   { online: "Ficou online", idle: "Ficou ausente", dnd: "Ativou não perturbar", offline: "Ficou offline", streaming: "Começou a transmitir" },
   { online: "Went online", idle: "Went idle", dnd: "Turned on Do Not Disturb", offline: "Went offline", streaming: "Started streaming" });
-function DeviceChange({ e }) {
-  return h("span", { className: "dmtt-devchange" }, h(Devices, { devices: e.from }), h("span", { className: "dmtt-devchange-arrow" }, "→"), h(Devices, { devices: e.devices }));
-}
 function ActivityList({ id, events }) {
-  const mine = events.filter((e) => e.userId === id && (e.type === "presence" || e.type === "invisible" || e.type === "device"));
+  const mine = events.filter((e) => e.userId === id && (e.type === "presence" || e.type === "invisible"));
   if (!mine.length) return h(Empty, { icon: "sparkle", title: L("Sem atividade ainda", "No activity yet") }, isFriendOf(id) ? L("As mudanças de status aparecem aqui assim que acontecerem.", "Status changes show up here as they happen.") : L("Essa pessoa não é sua amiga: o Discord só manda o status dela se vocês estiverem num servidor em comum.", "This person isn't your friend: Discord only sends their status if you share a server."));
   const presence = mine.filter((e) => e.type === "presence");
   const durationOf = (e) => { const i = presence.indexOf(e); if (i < 0) return null; const newer = i > 0 ? presence[i - 1] : null; return newer ? L(`por ${fmtDur(newer.at - e.at)}`, `for ${fmtDur(newer.at - e.at)}`) : L(`há ${fmtDur(Date.now() - e.at)}`, `${fmtDur(Date.now() - e.at)} ago`); };
@@ -6168,15 +6198,10 @@ function ActivityList({ id, events }) {
         h("span", { className: "dmtt-tl-dot dmtt-dot-invisible" }),
         h("span", { className: "dmtt-row-main" }, h("span", { className: "dmtt-row-title" }, h("span", { className: "dmtt-num dmtt-time-lead" }, fmtHM(e.at)), L("Visto invisível", "Seen while invisible")),
           h("span", { className: "dmtt-row-sub" }, invisViaText(e, true))))
-    : e.type === "device"
-    ? h("div", { key: `${e.at}-${i}`, className: "dmtt-row" },
-        h("span", { className: `dmtt-tl-dot dmtt-dot-${e.status}` }),
-        h("span", { className: "dmtt-row-main" }, h("span", { className: "dmtt-row-title" }, h("span", { className: "dmtt-num dmtt-time-lead" }, fmtHM(e.at)), deviceChangeText(e)),
-          h("span", { className: "dmtt-row-sub" }, h(DeviceChange, { e }))))
     : h("div", { key: `${e.at}-${i}`, className: "dmtt-row" },
         h("span", { className: `dmtt-tl-dot dmtt-dot-${e.to}` }),
         h("span", { className: "dmtt-row-main" }, h("span", { className: "dmtt-row-title" }, h("span", { className: "dmtt-num dmtt-time-lead" }, fmtHM(e.at)), PRESENCE_VERB[e.to] || e.to),
-          h("span", { className: "dmtt-row-sub" }, joinNodes([durationOf(e), e.devices?.length && e.to !== "offline" ? h(Devices, { devices: e.devices }) : null]))))) });
+          h("span", { className: "dmtt-row-sub" }, joinNodes([durationOf(e), e.to !== "offline" ? h(DeviceTrail, { e }) : null]))))) });
 }
 function MessagesList({ id, messages }) {
   useBus(reactBus);
@@ -6836,9 +6861,8 @@ function vipDayItems(id, dayStart) {
   const placeOfMsg = (m) => (m.guildId ? `#${m.channelName || L("canal", "channel")}` : m.channelName ? L(`grupo ${m.channelName}`, `group ${m.channelName}`) : L("privado", "DM"));
   for (const e of d.events) {
     if (e.userId !== id || !inDay(e.at)) continue;
-    if (e.type === "presence") out.push({ at: e.at, tone: e.to === "offline" ? "gray" : "green", title: PRESENCE_VERB[e.to] || e.to, sub: e.devices?.length ? fmtDevices(e.devices) : null });
+    if (e.type === "presence") out.push({ at: e.at, tone: e.to === "offline" ? "gray" : "green", title: PRESENCE_VERB[e.to] || e.to, sub: e.to !== "offline" ? deviceTrailText(e) : null });
     else if (e.type === "invisible") out.push({ at: e.at, tone: "gray", title: L("Visto invisível", "Seen invisible"), sub: invisViaText(e, true) });
-    else if (e.type === "device") out.push({ at: e.at, tone: "green", title: deviceChangeText(e), sub: `${fmtDevices(e.from)} → ${fmtDevices(e.devices)}` });
   }
   const calls = [...(d.voice || []).filter((v) => v.userId === id)];
   const live = vipVoice.get(id);
@@ -7650,6 +7674,7 @@ button.dmtt-row:active { background: var(--background-modifier-active, rgba(255,
 .dmtt-tag.is-ct-gray { background: rgba(142,142,147,.2); color: #aeaeb2; }
 .dmtt-devchange { display: inline-flex; align-items: center; gap: 5px; }
 .dmtt-devchange-arrow { color: var(--c-muted); }
+.dmtt-devchange-at { color: var(--c-muted); }
 .dmtt-gf-chev { transition: transform .15s ease; }
 .dmtt-gf-chev.is-open { transform: rotate(90deg); }
 .dmtt-gf-ico { flex: none; border-radius: 30%; object-fit: cover; display: inline-flex; align-items: center; justify-content: center; background: var(--c-fill, rgba(127,127,127,.2)); font-size: 11px; font-weight: 600; color: var(--c-muted); }
@@ -8061,7 +8086,7 @@ module.exports = class Lurk {
     Scheduler.every("servers", SERVER_EVERY, () => checkServers(), 90000);
     Scheduler.once("vipOrphans", 20000, () => migrateOrphanVips());
     Scheduler.every("vipPurge", 3600000, () => purgeExpiredVips(), 60000);
-    Scheduler.once("voiceMerge", 3000, () => { mergeSplitCalls(); mergeInvisibleCallEvents(); });
+    Scheduler.once("voiceMerge", 3000, () => { mergeSplitCalls(); mergeInvisibleCallEvents(); safe(() => foldDeviceEvents()); });
     Scheduler.every("voiceSync", 15000, () => syncVipVoice(), 8000);
     Scheduler.once("health", 20000, () => healthWarn());
     Scheduler.every("alive", 5 * 60000, () => safe(() => Data.save(k("aliveAt"), Date.now())), 5 * 60000);
