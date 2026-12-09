@@ -2,7 +2,7 @@
  * @name Lurk
  * @author vtzr
  * @authorLink https://github.com/vtzr
- * @version 2.18.1
+ * @version 2.18.2
  * @description See who typed to you and gave up, catch ghost pings and deleted messages, and keep an eye on your VIPs.
  * @website https://github.com/vtzr/lurk-bd
  * @source https://github.com/vtzr/lurk-bd/blob/main/Lurk.plugin.js
@@ -12,7 +12,7 @@
 
 const PLUGIN = "Lurk";
 const LEGACY = "DMTypingTracker";
-const VERSION = "2.18.1";
+const VERSION = "2.18.2";
 const REPO = "vtzr/lurk-bd";
 const RELEASE_CHANNEL = (() => {
   try {
@@ -52,6 +52,9 @@ const UPDATE_KEYS = [
 ];
 
 const CHANGELOG = [
+  { version: "2.18.2", items: [
+    ["fixed", "Lista VIP: se o VIP trocou de plataforma enquanto o Discord ou o Lurk estavam fechados ou atualizando, o Lurk agora percebe a diferença ao abrir e registra a troca, em vez de continuar mostrando a plataforma antiga no histórico.", "VIP list: if a VIP switched platform while Discord or Lurk was closed or updating, Lurk now notices the difference when it starts and logs the switch, instead of keeping the old platform in the history."],
+  ] },
   { version: "2.18.1", items: [
     ["fixed", "Lista VIP: quando o VIP troca de plataforma sem mudar o status, como quem está no celular e liga o PC, o Lurk agora registra a troca no Status, no Dia e no histórico, mostrando de onde pra onde ele foi (ex.: \"Trocou do celular pro PC\" ou \"Entrou também pelo PC\"). Antes ficava aparecendo a plataforma antiga até o status mudar. Uma troca só conta depois de 1 minuto, pra não registrar piscadas.", "VIP list: when a VIP switches platform without changing status, like someone on mobile who turns on their PC, Lurk now logs the switch in Status, Day and history, showing where they went from and to (e.g. \"Switched from mobile to desktop\" or \"Also came on from desktop\"). Before, the old platform kept showing until their status changed. A switch only counts after 1 minute, so blips aren't logged."],
   ] },
@@ -2662,9 +2665,23 @@ const DEV_CONFIRM = 60000;
 const devLogged = new Map();
 const devPending = new Map();
 const devKey = (list) => [...new Set(list || [])].sort().join(",");
+function lastLoggedDevices(id, status) {
+  const e = loadVip().events.find((x) => x.userId === id && (x.type === "presence" || x.type === "device"));
+  if (!e) return null;
+  if (e.type === "presence" ? e.to !== status : e.status !== status) return null;
+  return Array.isArray(e.devices) && e.devices.length ? e.devices.slice() : null;
+}
+function devDiag(id, p) {
+  const raw = safe(() => PresenceStore.getClientStatus?.(id)) || safe(() => PresenceStore.getState?.()?.clientStatuses?.[id]) || null;
+  const prev = diag.vipDevices?.[id];
+  if (prev && JSON.stringify(prev.raw) === JSON.stringify(raw) && prev.status === p.status) return;
+  (diag.vipDevices ||= {})[id] = { at: new Date().toISOString(), status: p.status, raw, logged: devLogged.get(id) || null, pending: devPending.get(id)?.key || null };
+  saveDiag();
+}
 function devObserve(id, p) {
+  safe(() => devDiag(id, p));
   if (!isOnlineStatus(p.status) || !p.devices?.length) { const t = devPending.get(id); if (t) { clearTimeout(t.timer); devPending.delete(id); } return; }
-  if (!devLogged.has(id)) { devLogged.set(id, p.devices.slice()); return; }
+  if (!devLogged.has(id)) { const last = safe(() => lastLoggedDevices(id, p.status)); devLogged.set(id, last || p.devices.slice()); if (!last) return; }
   const key = devKey(p.devices);
   if (key === devKey(devLogged.get(id))) { const t = devPending.get(id); if (t) { clearTimeout(t.timer); devPending.delete(id); } return; }
   if (devPending.get(id)?.key === key) return;
@@ -2892,6 +2909,7 @@ function onPresenceChange() {
       presenceCache.set(id, p);
       if (!prev || prev.status === p.status) { devObserve(id, p); continue; }
       devLogged.set(id, (p.devices || []).slice());
+      safe(() => devDiag(id, p));
       { const t = devPending.get(id); if (t) { clearTimeout(t.timer); devPending.delete(id); } }
       if (isOnlineStatus(prev.status) !== isOnlineStatus(p.status)) { markSeen2(id, isOnlineStatus(p.status)); seenChanged = true; }
       addVipEvent({ type: "presence", userId: id, at: Date.now(), from: prev.status, to: p.status, devices: p.devices });
