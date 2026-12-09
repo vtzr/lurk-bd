@@ -2,7 +2,7 @@
  * @name Lurk
  * @author vtzr
  * @authorLink https://github.com/vtzr
- * @version 2.18.0
+ * @version 2.18.1
  * @description See who typed to you and gave up, catch ghost pings and deleted messages, and keep an eye on your VIPs.
  * @website https://github.com/vtzr/lurk-bd
  * @source https://github.com/vtzr/lurk-bd/blob/main/Lurk.plugin.js
@@ -12,7 +12,7 @@
 
 const PLUGIN = "Lurk";
 const LEGACY = "DMTypingTracker";
-const VERSION = "2.18.0";
+const VERSION = "2.18.1";
 const REPO = "vtzr/lurk-bd";
 const RELEASE_CHANNEL = (() => {
   try {
@@ -52,6 +52,9 @@ const UPDATE_KEYS = [
 ];
 
 const CHANGELOG = [
+  { version: "2.18.1", items: [
+    ["fixed", "Lista VIP: quando o VIP troca de plataforma sem mudar o status, como quem está no celular e liga o PC, o Lurk agora registra a troca no Status, no Dia e no histórico, mostrando de onde pra onde ele foi (ex.: \"Trocou do celular pro PC\" ou \"Entrou também pelo PC\"). Antes ficava aparecendo a plataforma antiga até o status mudar. Uma troca só conta depois de 1 minuto, pra não registrar piscadas.", "VIP list: when a VIP switches platform without changing status, like someone on mobile who turns on their PC, Lurk now logs the switch in Status, Day and history, showing where they went from and to (e.g. \"Switched from mobile to desktop\" or \"Also came on from desktop\"). Before, the old platform kept showing until their status changed. A switch only counts after 1 minute, so blips aren't logged."],
+  ] },
   { version: "2.18.0", items: [
     ["new", "Amigos neste servidor › Conhecidos: além dos amigos, mostra as pessoas com quem você já teve contato e que estão no servidor (conversas no privado, grupos, solicitações de mensagem, calls, quem digitou e apagou, menções, reações e ex-amigos), com uma etiqueta colorida dizendo de onde você conhece cada uma. Quem você bloqueou também aparece, com a etiqueta Bloqueado. Dá pra filtrar a lista por etiqueta, marcando uma ou mais; sem nenhuma marcada, mostra todo mundo. A busca de conhecidos só acontece quando você toca em Procurar conhecidos. Pedidos de amizade pendentes ficam de fora.", "Friends in this server › People you know: besides friends, shows people you've been in touch with who are in the server (DMs, group chats, message requests, calls, typed & quit, mentions, reactions and former friends), with a colored tag saying where you know each one from. People you blocked show up too, tagged Blocked. You can filter the list by tag, checking one or more; with none checked, everyone shows. The search for people you know only runs when you tap Look for people you know. Pending friend requests are left out."],
     ["new", "Conversas fechadas: o Lurk passa a lembrar de todo mundo que aparece nas suas conversas no privado, mesmo depois de você fechar, e dá pra importar as conversas antigas do pacote de dados do Discord (o Lurk lê só quem estava em cada conversa, nunca as mensagens).", "Closed conversations: Lurk now remembers everyone who shows up in your DMs, even after you close them, and you can import old conversations from the Discord data package (Lurk only reads who was in each conversation, never the messages)."],
@@ -2655,6 +2658,40 @@ function endSession(key, register) {
 }
 
 const presenceCache = new Map();
+const DEV_CONFIRM = 60000;
+const devLogged = new Map();
+const devPending = new Map();
+const devKey = (list) => [...new Set(list || [])].sort().join(",");
+function devObserve(id, p) {
+  if (!isOnlineStatus(p.status) || !p.devices?.length) { const t = devPending.get(id); if (t) { clearTimeout(t.timer); devPending.delete(id); } return; }
+  if (!devLogged.has(id)) { devLogged.set(id, p.devices.slice()); return; }
+  const key = devKey(p.devices);
+  if (key === devKey(devLogged.get(id))) { const t = devPending.get(id); if (t) { clearTimeout(t.timer); devPending.delete(id); } return; }
+  if (devPending.get(id)?.key === key) return;
+  clearTimeout(devPending.get(id)?.timer);
+  devPending.set(id, { key, timer: setTimeout(() => devConfirm(id, key), DEV_CONFIRM) });
+}
+function devConfirm(id, key) {
+  devPending.delete(id);
+  const p = rawPresence(id);
+  if (!p || !isOnlineStatus(p.status) || !isVip(id) || devKey(p.devices) !== key) return;
+  const from = devLogged.get(id) || [];
+  if (devKey(from) === key) return;
+  devLogged.set(id, p.devices.slice());
+  addVipEvent({ type: "device", userId: id, at: Date.now(), status: p.status, from: from.slice(), devices: p.devices.slice() });
+}
+const DEV_WORD = labelMap(
+  { desktop: "PC", mobile: "celular", web: "navegador", embedded: "console", vr: "VR" },
+  { desktop: "desktop", mobile: "mobile", web: "browser", embedded: "console", vr: "VR" });
+function deviceChangeText(e) {
+  const from = new Set(e.from || []), to = new Set(e.devices || []);
+  const added = [...to].filter((d) => !from.has(d)), removed = [...from].filter((d) => !to.has(d));
+  const w = (list) => list.map((d) => DEV_WORD[d] || d).join(L(" e ", " and "));
+  if (added.length && removed.length) return L(`Trocou do ${w(removed)} pro ${w(added)}`, `Switched from ${w(removed)} to ${w(added)}`);
+  if (added.length) return L(`Entrou também pelo ${w(added)}`, `Also came on from ${w(added)}`);
+  if (removed.length) return L(`Saiu do ${w(removed)}`, `Left ${w(removed)}`);
+  return L("Mudou de plataforma", "Changed platform");
+}
 const customStatusCache = new Map();
 const rawActivities = new Map();
 function csFrom(acts) {
@@ -2853,7 +2890,9 @@ function onPresenceChange() {
       } else { const pd = csPending.get(id); if (pd) pd.onlineSince = null; }
       const prev = presenceCache.get(id);
       presenceCache.set(id, p);
-      if (!prev || prev.status === p.status) continue;
+      if (!prev || prev.status === p.status) { devObserve(id, p); continue; }
+      devLogged.set(id, (p.devices || []).slice());
+      { const t = devPending.get(id); if (t) { clearTimeout(t.timer); devPending.delete(id); } }
       if (isOnlineStatus(prev.status) !== isOnlineStatus(p.status)) { markSeen2(id, isOnlineStatus(p.status)); seenChanged = true; }
       addVipEvent({ type: "presence", userId: id, at: Date.now(), from: prev.status, to: p.status, devices: p.devices });
       if (prev.status === "offline") safe(() => checkOddHour(id));
@@ -4047,7 +4086,7 @@ const unseenReqs = (seen) => getCanceledReqs().filter((r) => (r.canceledAt || 0)
 const unseenDeclined = (seen) => getDeclinedSent().filter((r) => (r.declinedAt || r.noticedAt || 0) > seen).length;
 const unseenGaveUp = (get) => unseenFirst(get("contacts:first")) + unseenReqs(get("contacts:requests")) + unseenDeclined(get("contacts:declined"));
 const unseenVipMsgs = (seen) => vipFeedItems().filter((m) => activityAt(m) > seen).length;
-const unseenStatus = (seen) => loadVip().events.filter((e) => (e.type === "presence" || e.type === "invisible") && isVip(e.userId) && e.at > seen).length;
+const unseenStatus = (seen) => loadVip().events.filter((e) => (e.type === "presence" || e.type === "invisible" || e.type === "device") && isVip(e.userId) && e.at > seen).length;
 function vipVoiceSessions() {
   const live = [...vipVoice.values()].filter((v) => isVip(v.userId)).map((v) => ({ v, live: true }));
   const fin = (loadVip().voice || []).filter((v) => isVip(v.userId)).map((v) => ({ v, live: false }));
@@ -5762,7 +5801,7 @@ function StatusFeed() {
   const ids = Object.keys(list);
   const [who, setWho] = useNavState("statusWho", "all");
   const [limit, setLimit] = React.useState(60);
-  const events = loadVip().events.filter((e) => ids.includes(e.userId) && (e.type === "presence" || e.type === "invisible") && (who === "all" || e.userId === who));
+  const events = loadVip().events.filter((e) => ids.includes(e.userId) && (e.type === "presence" || e.type === "invisible" || e.type === "device") && (who === "all" || e.userId === who));
   const byUser = new Map();
   for (const e of loadVip().events) if (e.type === "presence") { (byUser.get(e.userId) || byUser.set(e.userId, []).get(e.userId)).push(e); }
   const durationOf = (e) => {
@@ -5780,12 +5819,13 @@ function StatusFeed() {
     filter,
     events.length ? h(DayList, { items: events.slice(0, limit), getTime: (e) => e.at, render: (e, i) => {
       const name = nameOf(e.userId, list[e.userId] || {});
-      const text = e.type === "invisible" ? L("visto invisível", "seen while invisible") : (PRESENCE_VERB[e.to] || e.to).replace(/^./, (c) => c.toLowerCase());
+      const text = (e.type === "invisible" ? L("visto invisível", "seen while invisible") : e.type === "device" ? deviceChangeText(e) : (PRESENCE_VERB[e.to] || e.to)).replace(/^./, (c) => c.toLowerCase());
       const meta = e.type === "invisible"
         ? invisViaText(e, false)
+        : e.type === "device" ? h(DeviceChange, { e })
         : joinNodes([durationOf(e), e.devices?.length && e.to !== "offline" ? h(Devices, { devices: e.devices }) : null]);
       return h(Flash, { key: `${e.userId}-${e.at}-${i}`, isNew: e.at > seenSnap("vipHist:status") }, h("button", { className: "dmtt-row", onClick: () => nav.push({ type: "vipPerson", userId: e.userId }) },
-        h("span", { className: `dmtt-tl-dot ${e.type === "invisible" ? "dmtt-dot-invisible" : `dmtt-dot-${e.to}`}` }),
+        h("span", { className: `dmtt-tl-dot ${e.type === "invisible" ? "dmtt-dot-invisible" : `dmtt-dot-${e.type === "device" ? e.status : e.to}`}` }),
         h(Avatar, { userId: e.userId, size: 28 }),
         h("span", { className: "dmtt-row-main" },
           h("span", { className: "dmtt-row-title" }, h("span", { className: "dmtt-num dmtt-time-lead" }, fmtHM(e.at)), name, h("span", { className: "dmtt-card-action" }, ` ${text}`)),
@@ -6096,8 +6136,11 @@ function VipScreen() {
 const PRESENCE_VERB = labelMap(
   { online: "Ficou online", idle: "Ficou ausente", dnd: "Ativou não perturbar", offline: "Ficou offline", streaming: "Começou a transmitir" },
   { online: "Went online", idle: "Went idle", dnd: "Turned on Do Not Disturb", offline: "Went offline", streaming: "Started streaming" });
+function DeviceChange({ e }) {
+  return h("span", { className: "dmtt-devchange" }, h(Devices, { devices: e.from }), h("span", { className: "dmtt-devchange-arrow" }, "→"), h(Devices, { devices: e.devices }));
+}
 function ActivityList({ id, events }) {
-  const mine = events.filter((e) => e.userId === id);
+  const mine = events.filter((e) => e.userId === id && (e.type === "presence" || e.type === "invisible" || e.type === "device"));
   if (!mine.length) return h(Empty, { icon: "sparkle", title: L("Sem atividade ainda", "No activity yet") }, isFriendOf(id) ? L("As mudanças de status aparecem aqui assim que acontecerem.", "Status changes show up here as they happen.") : L("Essa pessoa não é sua amiga: o Discord só manda o status dela se vocês estiverem num servidor em comum.", "This person isn't your friend: Discord only sends their status if you share a server."));
   const presence = mine.filter((e) => e.type === "presence");
   const durationOf = (e) => { const i = presence.indexOf(e); if (i < 0) return null; const newer = i > 0 ? presence[i - 1] : null; return newer ? L(`por ${fmtDur(newer.at - e.at)}`, `for ${fmtDur(newer.at - e.at)}`) : L(`há ${fmtDur(Date.now() - e.at)}`, `${fmtDur(Date.now() - e.at)} ago`); };
@@ -6107,6 +6150,11 @@ function ActivityList({ id, events }) {
         h("span", { className: "dmtt-tl-dot dmtt-dot-invisible" }),
         h("span", { className: "dmtt-row-main" }, h("span", { className: "dmtt-row-title" }, h("span", { className: "dmtt-num dmtt-time-lead" }, fmtHM(e.at)), L("Visto invisível", "Seen while invisible")),
           h("span", { className: "dmtt-row-sub" }, invisViaText(e, true))))
+    : e.type === "device"
+    ? h("div", { key: `${e.at}-${i}`, className: "dmtt-row" },
+        h("span", { className: `dmtt-tl-dot dmtt-dot-${e.status}` }),
+        h("span", { className: "dmtt-row-main" }, h("span", { className: "dmtt-row-title" }, h("span", { className: "dmtt-num dmtt-time-lead" }, fmtHM(e.at)), deviceChangeText(e)),
+          h("span", { className: "dmtt-row-sub" }, h(DeviceChange, { e }))))
     : h("div", { key: `${e.at}-${i}`, className: "dmtt-row" },
         h("span", { className: `dmtt-tl-dot dmtt-dot-${e.to}` }),
         h("span", { className: "dmtt-row-main" }, h("span", { className: "dmtt-row-title" }, h("span", { className: "dmtt-num dmtt-time-lead" }, fmtHM(e.at)), PRESENCE_VERB[e.to] || e.to),
@@ -6772,6 +6820,7 @@ function vipDayItems(id, dayStart) {
     if (e.userId !== id || !inDay(e.at)) continue;
     if (e.type === "presence") out.push({ at: e.at, tone: e.to === "offline" ? "gray" : "green", title: PRESENCE_VERB[e.to] || e.to, sub: e.devices?.length ? fmtDevices(e.devices) : null });
     else if (e.type === "invisible") out.push({ at: e.at, tone: "gray", title: L("Visto invisível", "Seen invisible"), sub: invisViaText(e, true) });
+    else if (e.type === "device") out.push({ at: e.at, tone: "green", title: deviceChangeText(e), sub: `${fmtDevices(e.from)} → ${fmtDevices(e.devices)}` });
   }
   const calls = [...(d.voice || []).filter((v) => v.userId === id)];
   const live = vipVoice.get(id);
@@ -7581,6 +7630,8 @@ button.dmtt-row:active { background: var(--background-modifier-active, rgba(255,
 .dmtt-tag.is-ct-green { background: rgba(48,209,88,.16); color: #30d158; }
 .dmtt-tag.is-ct-teal { background: rgba(100,210,255,.16); color: #64d2ff; }
 .dmtt-tag.is-ct-gray { background: rgba(142,142,147,.2); color: #aeaeb2; }
+.dmtt-devchange { display: inline-flex; align-items: center; gap: 5px; }
+.dmtt-devchange-arrow { color: var(--c-muted); }
 .dmtt-gf-chev { transition: transform .15s ease; }
 .dmtt-gf-chev.is-open { transform: rotate(90deg); }
 .dmtt-gf-ico { flex: none; border-radius: 30%; object-fit: cover; display: inline-flex; align-items: center; justify-content: center; background: var(--c-fill, rgba(127,127,127,.2)); font-size: 11px; font-weight: 600; color: var(--c-muted); }
@@ -8081,6 +8132,9 @@ module.exports = class Lurk {
     clearTimeout(diagTimer);
     try { for (const [ev, fn] of Object.entries(SUBS)) Dispatcher?.unsubscribe(ev, fn); } catch {}
     try { PresenceStore?.removeChangeListener?.(onPresenceChange); } catch {}
+    for (const t of devPending.values()) clearTimeout(t.timer);
+    devPending.clear();
+    devLogged.clear();
     try { SelectedChannelStore?.removeChangeListener?.(this.onChannelSelect); } catch {}
     try { this.onSettings?.(); } catch {}
     try { this.onFriends?.(); } catch {}
