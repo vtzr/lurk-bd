@@ -2,7 +2,7 @@
  * @name Lurk
  * @author vtzr
  * @authorLink https://github.com/vtzr
- * @version 2.18.3
+ * @version 2.19.0
  * @description See who typed to you and gave up, catch ghost pings and deleted messages, and keep an eye on your VIPs.
  * @website https://github.com/vtzr/lurk-bd
  * @source https://github.com/vtzr/lurk-bd/blob/main/Lurk.plugin.js
@@ -12,7 +12,7 @@
 
 const PLUGIN = "Lurk";
 const LEGACY = "DMTypingTracker";
-const VERSION = "2.18.3";
+const VERSION = "2.19.0";
 const REPO = "vtzr/lurk-bd";
 const RELEASE_CHANNEL = (() => {
   try {
@@ -52,8 +52,8 @@ const UPDATE_KEYS = [
 ];
 
 const CHANGELOG = [
-  { version: "2.18.3", items: [
-    ["fixed", "Digitou e apagou: voltou a registrar quem digita numa conversa que não está aberta na sua lista de DMs, que o Discord tinha parado de repassar depois de uma atualização. A foto no canto também não some mais se der algum erro ao mostrar.", "Typed & quit: it logs people typing in a conversation that isn't open in your DM list again, which Discord had stopped passing along after an update. The picture on the left also no longer vanishes if something fails to show."],
+  { version: "2.19.0", items: [
+    ["new", "Alertas recentes: nova tela na página inicial do Lurk que mostra cada som e aviso que ele deu, com horário, pessoa e motivo (ex.: \"Fulano está online há 3 h hoje, bem mais que o normal\"). Assim, se tocar um som e você não vir nada, dá pra saber o que foi. Também mostra como avisou (som, aviso na tela ou notificação) e quando o alerta foi silenciado pelo modo foco, horário de silêncio ou modo discreto.", "Recent alerts: a new screen on Lurk's home that shows every sound and alert it gave, with the time, the person and the reason (e.g. \"Someone has been online for 3h today, far more than usual\"). So if a sound plays and you don't see anything, you can find out what it was. It also shows how it alerted (sound, on-screen alert or notification) and when an alert was muted by focus mode, quiet hours or discreet mode."],
   ] },
   { version: "2.18.2", items: [
     ["fixed", "Lista VIP: a troca de plataforma agora aparece no mesmo registro do status, em vez de virar um item separado. Ex.: \"Ativou não perturbar · há 1 h · celular → PC às 20:31\". Assim continua dando pra ver há quanto tempo a pessoa está online, e as trocas que já tinham sido registradas separadas foram juntadas.", "VIP list: a platform switch now shows in the same entry as the status instead of as a separate item. E.g. \"Turned on Do Not Disturb · 1 h ago · mobile → desktop at 20:31\". That way you can still see how long they've been online, and switches already logged separately were merged."],
@@ -1678,8 +1678,25 @@ function quietActive() {
 const health = { last: {}, early: false, menus: 0 };
 const patchMenu = (id, fn) => { const undo = ContextMenu.patch(id, fn); health.menus++; return undo; };
 const healthMark = (key) => { health.last[key] = Date.now(); };
+const ALERT_MAX = 300;
+let alertCache = null;
+let alertTimer = null;
+const getAlerts = () => (alertCache ??= Data.load(k("alertLog")) || []);
+function flushAlerts() { clearTimeout(alertTimer); alertTimer = null; if (alertCache) Data.save(k("alertLog"), alertCache); }
+function logAlert(a) {
+  const list = getAlerts();
+  list.unshift(a);
+  if (list.length > ALERT_MAX) list.length = ALERT_MAX;
+  clearTimeout(alertTimer);
+  alertTimer = setTimeout(flushAlerts, 2000);
+  alertBus.emit();
+}
+const alertBus = { subs: new Set(), emit() { for (const f of this.subs) safe(f); } };
 function notify({ title, text, icon, onClick, toast: toastOn, desktop, sound }) {
-  if (!(toastOn || desktop || sound) || focusActive() || quietActive() || discreetActive()) return;
+  if (!(toastOn || desktop || sound)) return;
+  const muted = focusActive() ? "focus" : quietActive() ? "quiet" : discreetActive() ? "discreet" : null;
+  safe(() => logAlert({ at: Date.now(), title, text, icon: typeof icon === "string" ? icon : null, toast: !!(toastOn && getSettings().toastsEnabled), desktop: !!desktop, sound: !!sound, muted }));
+  if (muted) return;
   if (toastOn) toast(text, { type: "info", timeout: 6000 });
   if (desktop) {
     try {
@@ -4637,6 +4654,7 @@ const NAMES = {
   calls: () => L("Tempo em call", "Call time"),
   settings: () => L("Ajustes", "Settings"),
   week: () => L("Resumo da semana", "Week in review"),
+  alerts: () => L("Alertas recentes", "Recent alerts"),
   welcome: () => L("Boas-vindas", "Welcome"),
   guildFriends: () => L("Amigos neste servidor", "Friends in this server"),
 };
@@ -4762,6 +4780,7 @@ function ScreenRouter({ s }) {
     case "archives": return h(ArchivesScreen);
     case "archiveBlock": return h(ArchiveBlockScreen, { file: s.file });
     case "week": return h(WeekScreen);
+    case "alerts": return h(AlertsScreen);
     case "guildFriends": return s.guildId ? h(GuildFriendsList, { guildId: s.guildId }) : h(GuildFriendsScreen);
     case "welcome": return h(WelcomeScreen);
     default: return null;
@@ -5243,6 +5262,7 @@ function HomeScreen() {
       h(NavRow, { icon: "group", color: "#30b0c7", title: NAMES.guildFriends(), subtitle: L("Quais amigos estão em cada servidor", "Which friends are in each server"), onClick: () => nav.push({ type: "guildFriends" }) }),
       h(NavRow, { icon: "headset", color: "#bf5af2", title: NAMES.calls(), subtitle: myCall.sess ? L(`Em call agora · ${placeLabel(myCall.sess)}`, `In a call now · ${placeLabel(myCall.sess)}`) : top ? L(`Mais tempo com ${top.name} (${fmtDur(top.ms)})`, `Most time with ${top.name} (${fmtDur(top.ms)})`) : L("Com quem você mais fica em call", "Who you spend the most time with in calls"), onClick: () => nav.push({ type: "calls" }) })),
     h(Group, null,
+      h(NavRow, { icon: "bell", color: "#ff375f", title: NAMES.alerts(), subtitle: (() => { const a = getAlerts()[0]; return a ? L(`Último ${fmtAgo(a.at)}: ${a.title}`, `Last ${fmtAgo(a.at)}: ${a.title}`) : L("O que fez o Lurk tocar ou avisar", "What made Lurk beep or alert"); })(), onClick: () => nav.push({ type: "alerts" }) }),
       h(NavRow, { icon: "routine", color: "#5e5ce6", title: NAMES.week(), subtitle: L("O que aconteceu nos últimos 7 dias", "What happened in the last 7 days"), onClick: () => nav.push({ type: "week" }) }),
       h(NavRow, { icon: "gear", color: "#8e8e93", title: NAMES.settings(), onClick: () => nav.push({ type: "settings" }) })),
     h("div", { className: "dmtt-version" }, `Lurk ${VERSION}`)));
@@ -5530,6 +5550,37 @@ function fmtAge(ms) {
   if (days < 60) { const n = Math.floor(days); return L(`${n} dias`, `${n} days`); }
   if (days < 365) { const n = Math.floor(days / 30.44); return L(`${n} ${plural(n, "mês", "meses")}`, `${n} ${plural(n, "month", "months")}`); }
   const n = Math.floor(days / 365.25); return L(`${n} ${plural(n, "ano", "anos")}`, `${n} ${plural(n, "year", "years")}`);
+}
+const ALERT_MUTED = { focus: () => L("silenciado pelo modo foco", "muted by focus mode"), quiet: () => L("silenciado pelo horário de silêncio", "muted by quiet hours"), discreet: () => L("silenciado pelo modo discreto", "muted by discreet mode") };
+function alertHow(a) {
+  if (a.muted) return ALERT_MUTED[a.muted]?.() || L("silenciado", "muted");
+  return [a.sound ? L("som", "sound") : null, a.toast ? L("aviso na tela", "on-screen alert") : null, a.desktop ? L("notificação do Windows", "desktop notification") : null].filter(Boolean).join(" + ") || L("nada", "nothing");
+}
+function AlertsScreen() {
+  const [, force] = React.useState(0);
+  React.useEffect(() => { const f = () => force((x) => x + 1); alertBus.subs.add(f); return () => alertBus.subs.delete(f); }, []);
+  useTicker(60000);
+  const [q, setQ] = useNavState("alertsQ", "");
+  const list = getAlerts();
+  const query = normalize(q.trim());
+  const shown = query ? list.filter((a) => normalize(`${a.title} ${a.text}`).includes(query)) : list;
+  const days = [];
+  for (const a of shown) {
+    const key = new Date(a.at).toDateString();
+    const last = days[days.length - 1];
+    if (last?.key === key) last.items.push(a); else days.push({ key, at: a.at, items: [a] });
+  }
+  return h(React.Fragment, null,
+    h(LargeTitle, { title: NAMES.alerts(), subtitle: L("Cada som e aviso que o Lurk deu, com o motivo", "Every sound and alert Lurk gave, and why") }),
+    list.length > 8 ? h(Search, { value: q, onChange: setQ }) : null,
+    !list.length ? h(Empty, { icon: "bell", title: L("Nenhum alerta ainda", "No alerts yet") }, L("Quando o Lurk tocar um som ou mostrar um aviso, o motivo aparece aqui.", "When Lurk plays a sound or shows an alert, the reason shows up here."))
+    : !shown.length ? h(Empty, { icon: "search", title: L("Nada encontrado", "Nothing found") })
+    : days.map((d) => h(Group, { key: d.key, header: dayLabel(d.at) }, d.items.map((a, i) => h("div", { key: `${a.at}-${i}`, className: "dmtt-row" },
+        a.icon ? h(Avatar, { url: a.icon, size: 32 }) : h("span", { className: "dmtt-alert-ico" }, h(Icon, { d: SI.bell, size: 16 })),
+        h("span", { className: "dmtt-row-main" },
+          h("span", { className: "dmtt-row-title dmtt-alert-text" }, a.text),
+          h("span", { className: "dmtt-row-sub" }, `${fmtHM(a.at)} · ${a.title} · ${alertHow(a)}`)))))),
+    list.length ? h(Group, { footer: L(`Guarda os últimos ${ALERT_MAX} alertas.`, `Keeps the last ${ALERT_MAX} alerts.`) }, h(NavRow, { title: L("Limpar alertas", "Clear alerts"), danger: true, onClick: () => confirmDanger(L("Limpar alertas", "Clear alerts"), L("Essa ação não pode ser desfeita.", "This can't be undone."), () => { alertCache = []; flushAlerts(); alertBus.emit(); }) })) : null);
 }
 function fmtAgo(at) {
   const ms = Date.now() - at;
@@ -7718,6 +7769,8 @@ button.dmtt-row:active { background: var(--background-modifier-active, rgba(255,
 .dmtt-tag.is-ct-green { background: rgba(48,209,88,.16); color: #30d158; }
 .dmtt-tag.is-ct-teal { background: rgba(100,210,255,.16); color: #64d2ff; }
 .dmtt-tag.is-ct-gray { background: rgba(142,142,147,.2); color: #aeaeb2; }
+.dmtt-alert-ico { width: 32px; height: 32px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; background: rgba(255,55,95,.16); color: #ff375f; flex: none; }
+.dmtt-alert-text { white-space: normal; }
 .dmtt-devchange { display: inline-flex; align-items: center; gap: 5px; }
 .dmtt-devchange-arrow { color: var(--c-muted); }
 .dmtt-devchange-at { color: var(--c-muted); }
@@ -8232,6 +8285,7 @@ module.exports = class Lurk {
     Scheduler.stop();
     safe(() => flushFreq());
     safe(() => flushReplies());
+    safe(() => flushAlerts());
     document.removeEventListener("keydown", this.onKey, true); recordingShortcut = null;
     clearTimeout(identityTimer); identityTimer = null;
     snipeActive = false;
