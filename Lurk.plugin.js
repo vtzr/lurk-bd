@@ -684,7 +684,7 @@ function toggleIgnore(type, id, label) {
   Data.save(k("ignored"), ig);
   if (ig[type][id]) {
     for (const [key, s] of sessions) {
-      if ((type === "users" && s.userId === id) || (type !== "users" && isIgnoredPlace(s.channelId))) endSession(key, false);
+      if ((type === "users" && s.userId === id) || (type !== "users" && isIgnoredPlace(s.channelId))) endSession(key, false, "ignored");
     }
     if (type !== "users") {
       for (const [uid, v] of [...vipVoice]) if (isIgnoredPlace(v.channelId, v.guildId)) safe(() => closeVoice(uid));
@@ -1838,43 +1838,26 @@ function checkInvisible(userId, via, where) {
   }
 }
 
-const typingSeen = new Map();
-const gwPatched = new WeakSet();
-function onRawTyping(d) {
-  const channelId = d?.channel_id, userId = d?.user_id;
-  if (!channelId || !userId || d.guild_id || userId === myId()) return;
-  const key = `${channelId}:${userId}`;
-  setTimeout(() => {
-    if (Date.now() - (typingSeen.get(key) || 0) < 2000) return;
-    onTypingStart({ type: "TYPING_START", channelId, userId, viaGateway: true });
-  }, 250);
-}
-function rawTypingFrom(args) {
-  if (!args.some((a) => a === "TYPING_START")) return;
-  const d = args.find((a) => a && typeof a === "object" && a.channel_id && a.user_id);
-  if (d) onRawTyping(d);
-}
-function patchGatewayTyping() {
-  const sock = safe(() => GatewayModule?.getSocket?.());
-  if (!sock || gwPatched.has(sock)) return;
-  const hooked = [];
-  const tryPatch = (obj, name, label) => {
-    if (!obj || typeof obj[name] !== "function") return;
-    try { Patcher.before(obj, name, (_, args) => { try { rawTypingFrom(args); } catch {} }); hooked.push(label); } catch {}
-  };
-  tryPatch(sock, "_handleDispatch", "socket._handleDispatch");
-  tryPatch(sock, "handleDispatch", "socket.handleDispatch");
-  if (!hooked.length) tryPatch(sock.dispatcher, "receiveDispatch", "dispatcher.receiveDispatch");
-  gwPatched.add(sock);
-  diag.gatewayTyping = { hooked, at: new Date().toISOString() };
-  saveDiag();
+const TRACE_MAX = 60;
+let traceCache = null;
+let traceTimer = null;
+function trace(ev, data) {
+  try {
+    const list = (traceCache ??= Data.load("typingTrace") || []);
+    list.unshift({ t: new Date().toISOString(), ev, ...data });
+    if (list.length > TRACE_MAX) list.length = TRACE_MAX;
+    clearTimeout(traceTimer);
+    traceTimer = setTimeout(() => Data.save("typingTrace", traceCache), 1500);
+  } catch {}
 }
 function onTypingStart(action) {
   healthMark("typing");
   try {
     const { channelId, userId } = action || {};
     if (!channelId || !userId || userId === myId()) return;
-    typingSeen.set(`${channelId}:${userId}`, Date.now());
+    const known = !!ChannelStore?.getChannel?.(channelId);
+    const cls = classify(channelId, userId);
+    if (!cls || cls.kind !== "guild") trace("start", { c: String(channelId).slice(-4), u: String(userId).slice(-4), kind: cls?.kind || "skip", known, cached: !!UserStore?.getUser?.(userId), live: sessions.has(`${channelId}:${userId}`) });
     if (isVip(userId) && !isIgnoredPlace(channelId, action.guildId) && getInvisAct()[userId] && rawPresence(userId)?.status === "offline") { getInvisAct()[userId] = Date.now(); saveInvisSoon(); }
     const info = classify(channelId, userId);
     if (!info) return;
@@ -1904,7 +1887,7 @@ function onTypingStart(action) {
     liveBus.emit();
 
     if (isNew) onSessionStart(sess, info);
-  } catch (e) { Logger.error("TYPING_START", e); }
+  } catch (e) { Logger.error("TYPING_START", e); trace("error", { where: "start", msg: String(e?.message || e).slice(0, 200) }); }
 }
 
 function onSessionStart(sess, info) {
@@ -1941,7 +1924,7 @@ function onMessageCreate(action) {
     const channelId = action.channelId || msg.channel_id;
     const userId = msg.author.id;
     const key = `${channelId}:${userId}`;
-    if (sessions.has(key)) endSession(key, false);
+    if (sessions.has(key)) endSession(key, false, "sent");
     else {
       const pend = pendingSent.get(key);
       if (pend) {
@@ -2649,14 +2632,15 @@ function restoreBackup(b) {
   updateBadge();
 }
 
-function endSession(key, register) {
+function endSession(key, register, why) {
   const sess = sessions.get(key);
   if (!sess) return;
   clearTimeout(sess.timer);
   sessions.delete(key);
   liveBus.emit();
+  if (sess.kind !== "guild") trace("end", { c: String(sess.channelId).slice(-4), u: String(sess.userId).slice(-4), kind: sess.kind, why: why || (register ? "timeout" : "sent"), ms: Date.now() - sess.startedAt });
   if (!register) return;
-  try { registerSession(sess, key); } catch (e) { Logger.error("TYPING_END", e); }
+  try { registerSession(sess, key); } catch (e) { Logger.error("TYPING_END", e); trace("error", { where: "end", msg: String(e?.message || e).slice(0, 200) }); }
 }
 function registerSession(sess, key) {
   if (sess.kind === "dm" || sess.kind === "unknown") safe(() => checkFirstContact(sess));
@@ -4442,6 +4426,14 @@ function RingingAvatar({ ring }) {
       h("div", { className: "dmtt-overlay dmtt-ring-overlay" }, h(SIcon, { d: ICON_PHONE, size: 18, sw: 2.2 }))));
 }
 const ICON_PHONE = "M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1.9.4 1.8.7 2.7a2 2 0 0 1-.5 2.1L8.1 9.8a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.7.7a2 2 0 0 1 1.8 2z";
+class BarBoundary extends React.Component {
+  constructor(p) { super(p); this.state = { err: 0 }; this.reset = () => { if (this.state.err) this.setState({ err: 0 }); }; }
+  static getDerivedStateFromError() { return { err: Date.now() }; }
+  componentDidCatch(e) { Logger.error("GuildBar", e); trace("error", { where: "bar", msg: String(e?.message || e).slice(0, 200) }); }
+  componentDidMount() { this.unsub = liveBus.sub(this.reset); }
+  componentWillUnmount() { try { this.unsub?.(); } catch {} }
+  render() { return this.state.err ? null : this.props.children; }
+}
 function GuildBarTyping() {
   useBus(liveBus, settingsBus);
   const selected = useSelectedChannelId();
