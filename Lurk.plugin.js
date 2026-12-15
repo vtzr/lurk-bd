@@ -53,6 +53,7 @@ const UPDATE_KEYS = [
 
 const CHANGELOG = [
   { version: "2.19.0", items: [
+    ["fixed", "Lista VIP: ao recarregar o Discord (Ctrl+R), o Lurk não registra mais mudanças falsas de nome, @ ou foto. O Discord mostra primeiro uma cópia antiga do perfil, e o Lurk anotava isso como mudança. Agora ele confirma o perfil atual direto com o Discord antes de registrar. As mudanças falsas que já tinham sido registradas foram removidas.", "VIP list: reloading Discord (Ctrl+R) no longer logs fake name, username or avatar changes. Discord shows an old copy of the profile first, and Lurk logged that as a change. Now it checks the current profile with Discord before logging anything. Fake changes already logged were removed."],
     ["new", "Digitação relâmpago: quando alguém aparece digitando por menos de 1s e logo manda a mensagem, o Lurk avisa. Costuma acontecer com quem esconde a digitação e deixa escapar o primeiro sinal. Dá pra escolher como avisar em Configurações › Avisos.", "Flash typing: when someone shows up typing for under 1s and sends right away, Lurk lets you know. It usually happens when someone hides their typing and the first signal slips through. Choose how you're alerted in Settings › Notifications."],
     ["new", "Ligações: quando alguém te ligar, a foto da pessoa aparece no canto esquerdo, no mesmo lugar de quem está digitando, pulsando em verde com o ícone de telefone. Clicando, abre o chat da pessoa, sem entrar na ligação. Some sozinho quando a ligação para de tocar.", "Calls: when someone calls you, their picture shows up on the left, in the same spot as who's typing, pulsing green with a phone icon. Clicking it opens their chat without joining the call. It goes away on its own when the call stops ringing."],
     ["improved", "Digitando: a barrinha ao lado da foto de quem está digitando agora é roxo-azulada, pra não confundir com a barrinha branca de mensagem não lida do Discord.", "Typing: the little bar next to the picture of who's typing is now blurple, so it doesn't look like Discord's white unread bar."],
@@ -3885,7 +3886,82 @@ function diffIdentity(id, before, now, away) {
 }
 const NAME_CONFIRM = 30 * 60000;
 const namePending = new Map();
-function checkIdentities(away) {
+const idKey = (x) => `${x?.username || ""}|${x?.globalName || ""}|${x?.avatar || ""}`;
+const idStale = new Map();
+const idVerifyQueue = new Map();
+const idLastVerify = new Map();
+let idVerifyRunning = false;
+function queueIdentityVerify(id, away, audit) {
+  if (!idVerifyQueue.has(id)) idVerifyQueue.set(id, { away, audit });
+  else if (audit) idVerifyQueue.get(id).audit = true;
+  if (!idVerifyRunning) runIdentityVerify();
+}
+async function runIdentityVerify() {
+  idVerifyRunning = true;
+  try {
+    while (idVerifyQueue.size && lurkAlive) {
+      const [id, job] = idVerifyQueue.entries().next().value;
+      idVerifyQueue.delete(id);
+      const wait = 60000 - (Date.now() - (idLastVerify.get(id) || 0));
+      if (wait > 0 && !job.audit) { setTimeout(() => queueIdentityVerify(id, job.away, false), wait); continue; }
+      idLastVerify.set(id, Date.now());
+      let user = null;
+      try {
+        const res = await RestAPI.get({ url: `/users/${id}`, oldFormErrors: true });
+        user = res?.body || null;
+      } catch (e) { Logger.warn?.("identity verify", e?.status || e); }
+      if (user?.id === id) safe(() => applyVerifiedIdentity(id, user, job));
+      await new Promise((r) => setTimeout(r, 1200));
+    }
+  } finally { idVerifyRunning = false; }
+}
+function applyVerifiedIdentity(id, user, job) {
+  if (!isVip(id)) return;
+  const real = { username: user.username || null, globalName: user.global_name ?? user.globalName ?? null, avatar: user.avatar ?? null };
+  const store = identityOf(id);
+  if (store && idKey(store) !== idKey(real)) idStale.set(id, idKey(store)); else idStale.delete(id);
+  const snap = getIdentitySnap();
+  let before = snap[id];
+  if (job.audit) {
+    const log = getProfileLog();
+    const drop = new Set();
+    for (const [field, val] of [["name", real.globalName], ["username", real.username], ["avatar", real.avatar]]) {
+      const i = log.findIndex((e) => e.userId === id && e.field === field);
+      if (i >= 0 && (log[i].to || null) !== (val || null) && (log[i].from || null) === (val || null)) drop.add(i);
+    }
+    if (drop.size) {
+      Data.save(k("vipProfileLog"), log.filter((_, i) => !drop.has(i)));
+      profileBus.emit();
+      before = { ...(before || {}), ...real };
+    }
+  }
+  const evs = [];
+  if (before) {
+    const at = Date.now();
+    if ((before.globalName || null) !== (real.globalName || null)) evs.push({ userId: id, at, field: "name", from: before.globalName || null, to: real.globalName || null, away: job.away });
+    if (before.username && real.username && before.username !== real.username) evs.push({ userId: id, at, field: "username", from: before.username, to: real.username, away: job.away });
+    if ((before.avatar || null) !== (real.avatar || null)) evs.push({ userId: id, at, field: "avatar", from: before.avatar || null, to: real.avatar || null, away: job.away });
+  }
+  safe(() => syncProfileMedia(id, "avatar", real.avatar, before?.avatar));
+  if (before && (before.globalName !== real.globalName || before.username !== real.username)) safe(() => findUserDir(id, false));
+  if (!snap[id] || idKey(snap[id]) !== idKey(real) || snap[id].nameNull) { snap[id] = real; Data.save(k("vipIdentity"), snap); }
+  addProfileEvents(evs);
+}
+function checkIdentities(away, audit) {
+  if (RestAPI?.get) {
+    const snap = getIdentitySnap();
+    for (const id of Object.keys(getVipList())) {
+      const now = identityOf(id);
+      if (!now && !audit) continue;
+      if (audit || !snap[id]) { queueIdentityVerify(id, away, audit); continue; }
+      const key = idKey(now);
+      if (key === idKey(snap[id]) || key === idStale.get(id)) continue;
+      queueIdentityVerify(id, away, false);
+    }
+    safe(() => cleanNameFlicker());
+    safe(() => cleanStaleFlips());
+    return;
+  }
   const snap = getIdentitySnap();
   const evs = [];
   let changed = false;
@@ -3937,6 +4013,24 @@ function cleanNameFlicker() {
   }
   if (drop.size || patch.size) { Data.save(k("vipProfileLog"), log.map((e, i) => patch.get(i) || e).filter((_, i) => !drop.has(i))); profileBus.emit(); }
   Data.save(k("nameFlickerClean1"), Date.now());
+}
+function cleanStaleFlips() {
+  if (Data.load(k("staleFlipClean1"))) return;
+  const log = getProfileLog();
+  const batch = new Map();
+  for (const e of log) if (e.field === "name" || e.field === "avatar" || e.field === "username") (batch.get(e.at) || batch.set(e.at, new Set()).get(e.at)).add(e.userId);
+  const drop = new Set();
+  const groups = new Map();
+  log.forEach((e, i) => { if (e.field === "name" || e.field === "avatar" || e.field === "username") { const g = `${e.userId}:${e.field}`; (groups.get(g) || groups.set(g, []).get(g)).push(i); } });
+  for (const idx of groups.values()) {
+    const seq = idx.slice().sort((a, b) => log[a].at - log[b].at);
+    for (let j = 0; j + 1 < seq.length; j++) {
+      const a = log[seq[j]], b = log[seq[j + 1]];
+      if ((a.from || null) === (b.to || null) && (a.to || null) === (b.from || null) && (batch.get(a.at)?.size > 1 || batch.get(b.at)?.size > 1)) { drop.add(seq[j]); drop.add(seq[j + 1]); j++; }
+    }
+  }
+  if (drop.size) { Data.save(k("vipProfileLog"), log.filter((_, i) => !drop.has(i))); profileBus.emit(); }
+  Data.save(k("staleFlipClean1"), Date.now());
 }
 let identityTimer = null;
 function onUserStoreChange() {
@@ -8297,7 +8391,7 @@ module.exports = class Lurk {
     UserStore?.addChangeListener?.(onUserStoreChange);
     diag.modules = { restAPI: RestAPI ? (RestAPI.getAPIBaseURL ? "baseurl" : "http") : null, profileActions: ProfileActions ? ProfileActions.via || "props" : null, profileModal: UserProfileModal ? UserProfileModal.via || "props" : null, relationshipActions: !!RelationshipActions, userProfileStore: !!UserProfileStore };
     saveDiag();
-    Scheduler.once("identities", 10000, () => checkIdentities(true));
+    Scheduler.once("identities", 10000, () => checkIdentities(true, true));
     Scheduler.every("watchProfile", 15 * 60000, () => checkWatchedProfile(), 20000);
     Scheduler.every("servers", SERVER_EVERY, () => checkServers(), 90000);
     Scheduler.once("vipOrphans", 20000, () => migrateOrphanVips());
