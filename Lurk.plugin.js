@@ -1850,11 +1850,44 @@ function trace(ev, data) {
     traceTimer = setTimeout(() => Data.save("typingTrace", traceCache), 1500);
   } catch {}
 }
+const typingSeen = new Map();
+const gwPatched = new WeakSet();
+function onRawTyping(d) {
+  const channelId = d?.channel_id, userId = d?.user_id;
+  if (!channelId || !userId || d.guild_id || userId === myId()) return;
+  const key = `${channelId}:${userId}`;
+  setTimeout(() => {
+    if (Date.now() - (typingSeen.get(key) || 0) < 2000) return;
+    trace("gateway", { c: String(channelId).slice(-4), u: String(userId).slice(-4), known: !!ChannelStore?.getChannel?.(channelId) });
+    onTypingStart({ type: "TYPING_START", channelId, userId, viaGateway: true });
+  }, 250);
+}
+function rawTypingFrom(args) {
+  if (!args.some((a) => a === "TYPING_START")) return;
+  const d = args.find((a) => a && typeof a === "object" && a.channel_id && a.user_id);
+  if (d) onRawTyping(d);
+}
+function patchGatewayTyping() {
+  const sock = safe(() => GatewayModule?.getSocket?.());
+  if (!sock || gwPatched.has(sock)) return;
+  const hooked = [];
+  const tryPatch = (obj, name, label) => {
+    if (!obj || typeof obj[name] !== "function") return;
+    try { Patcher.before(obj, name, (_, args) => { try { rawTypingFrom(args); } catch {} }); hooked.push(label); } catch {}
+  };
+  tryPatch(sock, "_handleDispatch", "socket._handleDispatch");
+  tryPatch(sock, "handleDispatch", "socket.handleDispatch");
+  if (!hooked.length) tryPatch(sock.dispatcher, "receiveDispatch", "dispatcher.receiveDispatch");
+  gwPatched.add(sock);
+  diag.gatewayTyping = { hooked, at: new Date().toISOString() };
+  saveDiag();
+}
 function onTypingStart(action) {
   healthMark("typing");
   try {
     const { channelId, userId } = action || {};
     if (!channelId || !userId || userId === myId()) return;
+    typingSeen.set(`${channelId}:${userId}`, Date.now());
     const known = !!ChannelStore?.getChannel?.(channelId);
     const cls = classify(channelId, userId);
     if (!cls || cls.kind !== "guild") trace("start", { c: String(channelId).slice(-4), u: String(userId).slice(-4), kind: cls?.kind || "skip", known, cached: !!UserStore?.getUser?.(userId), live: sessions.has(`${channelId}:${userId}`) });
@@ -2027,6 +2060,7 @@ const earlyHandled = new WeakSet();
 const EARLY = { MESSAGE_UPDATE: onMessageUpdate, MESSAGE_DELETE: onMessageDelete, MESSAGE_DELETE_BULK: onMessageDeleteBulk };
 const onceEarly = (fn) => (a) => { if (a && typeof a === "object" && earlyHandled.has(a)) return; fn(a); };
 function onEarlyDispatch(a) {
+  if (a && typeof a === "object" && typeof a.type === "string" && /TYPING/.test(a.type) && a.type !== "TYPING_START") trace("dispatch", { type: a.type });
   if (!a || typeof a !== "object" || !EARLY[a.type] || earlyHandled.has(a)) return;
   safe(() => snipeInterceptor(a));
   earlyHandled.add(a);
