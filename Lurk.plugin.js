@@ -2,7 +2,7 @@
  * @name Lurk
  * @author vtzr
  * @authorLink https://github.com/vtzr
- * @version 2.18.2
+ * @version 2.18.3
  * @description See who typed to you and gave up, catch ghost pings and deleted messages, and keep an eye on your VIPs.
  * @website https://github.com/vtzr/lurk-bd
  * @source https://github.com/vtzr/lurk-bd/blob/main/Lurk.plugin.js
@@ -12,7 +12,7 @@
 
 const PLUGIN = "Lurk";
 const LEGACY = "DMTypingTracker";
-const VERSION = "2.18.2";
+const VERSION = "2.18.3";
 const REPO = "vtzr/lurk-bd";
 const RELEASE_CHANNEL = (() => {
   try {
@@ -52,6 +52,9 @@ const UPDATE_KEYS = [
 ];
 
 const CHANGELOG = [
+  { version: "2.18.3", items: [
+    ["fixed", "Digitou e apagou: voltou a registrar quem digita numa conversa que não está aberta na sua lista de DMs, que o Discord tinha parado de repassar depois de uma atualização. A foto no canto também não some mais se der algum erro ao mostrar.", "Typed & quit: it logs people typing in a conversation that isn't open in your DM list again, which Discord had stopped passing along after an update. The picture on the left also no longer vanishes if something fails to show."],
+  ] },
   { version: "2.18.2", items: [
     ["fixed", "Lista VIP: a troca de plataforma agora aparece no mesmo registro do status, em vez de virar um item separado. Ex.: \"Ativou não perturbar · há 1 h · celular → PC às 20:31\". Assim continua dando pra ver há quanto tempo a pessoa está online, e as trocas que já tinham sido registradas separadas foram juntadas.", "VIP list: a platform switch now shows in the same entry as the status instead of as a separate item. E.g. \"Turned on Do Not Disturb · 1 h ago · mobile → desktop at 20:31\". That way you can still see how long they've been online, and switches already logged separately were merged."],
     ["fixed", "Lista VIP: se o VIP trocou de plataforma enquanto o Discord ou o Lurk estavam fechados ou atualizando, o Lurk agora percebe a diferença ao abrir e registra a troca.", "VIP list: if a VIP switched platform while Discord or Lurk was closed or updating, Lurk now notices the difference when it starts and logs the switch."],
@@ -1815,11 +1818,43 @@ function checkInvisible(userId, via, where) {
   }
 }
 
+const typingSeen = new Map();
+const gwPatched = new WeakSet();
+function onRawTyping(d) {
+  const channelId = d?.channel_id, userId = d?.user_id;
+  if (!channelId || !userId || d.guild_id || userId === myId()) return;
+  const key = `${channelId}:${userId}`;
+  setTimeout(() => {
+    if (Date.now() - (typingSeen.get(key) || 0) < 2000) return;
+    onTypingStart({ type: "TYPING_START", channelId, userId, viaGateway: true });
+  }, 250);
+}
+function rawTypingFrom(args) {
+  if (!args.some((a) => a === "TYPING_START")) return;
+  const d = args.find((a) => a && typeof a === "object" && a.channel_id && a.user_id);
+  if (d) onRawTyping(d);
+}
+function patchGatewayTyping() {
+  const sock = safe(() => GatewayModule?.getSocket?.());
+  if (!sock || gwPatched.has(sock)) return;
+  const hooked = [];
+  const tryPatch = (obj, name, label) => {
+    if (!obj || typeof obj[name] !== "function") return;
+    try { Patcher.before(obj, name, (_, args) => { try { rawTypingFrom(args); } catch {} }); hooked.push(label); } catch {}
+  };
+  tryPatch(sock, "_handleDispatch", "socket._handleDispatch");
+  tryPatch(sock, "handleDispatch", "socket.handleDispatch");
+  if (!hooked.length) tryPatch(sock.dispatcher, "receiveDispatch", "dispatcher.receiveDispatch");
+  gwPatched.add(sock);
+  diag.gatewayTyping = { hooked, at: new Date().toISOString() };
+  saveDiag();
+}
 function onTypingStart(action) {
   healthMark("typing");
   try {
     const { channelId, userId } = action || {};
     if (!channelId || !userId || userId === myId()) return;
+    typingSeen.set(`${channelId}:${userId}`, Date.now());
     if (isVip(userId) && !isIgnoredPlace(channelId, action.guildId) && getInvisAct()[userId] && rawPresence(userId)?.status === "offline") { getInvisAct()[userId] = Date.now(); saveInvisSoon(); }
     const info = classify(channelId, userId);
     if (!info) return;
@@ -2601,6 +2636,9 @@ function endSession(key, register) {
   sessions.delete(key);
   liveBus.emit();
   if (!register) return;
+  try { registerSession(sess, key); } catch (e) { Logger.error("TYPING_END", e); }
+}
+function registerSession(sess, key) {
   if (sess.kind === "dm" || sess.kind === "unknown") safe(() => checkFirstContact(sess));
 
   const s = getSettings();
@@ -4251,7 +4289,7 @@ function placeGuildBar() {
     gb.container = document.createElement("div");
     gb.container.className = "dmtt-guildbar dmtt-empty-bar";
     gb.root = ReactDOMClient.createRoot(gb.container);
-    gb.root.render(h(GuildBarTyping));
+    gb.root.render(h(BarBoundary, null, h(GuildBarTyping)));
   }
   gb.itemClass = [...item.classList].find((c) => /^listItem_/.test(c)) || "";
   const w = Math.round(home.getBoundingClientRect().width);
@@ -4315,6 +4353,14 @@ function TypingAvatar({ session, spinnerType }) {
   );
 }
 
+class BarBoundary extends React.Component {
+  constructor(p) { super(p); this.state = { err: 0 }; this.reset = () => { if (this.state.err) this.setState({ err: 0 }); }; }
+  static getDerivedStateFromError() { return { err: Date.now() }; }
+  componentDidCatch(e) { Logger.error("GuildBar", e); }
+  componentDidMount() { this.unsub = liveBus.sub(this.reset); }
+  componentWillUnmount() { try { this.unsub?.(); } catch {} }
+  render() { return this.state.err ? null : this.props.children; }
+}
 function GuildBarTyping() {
   useBus(liveBus, settingsBus);
   const selected = useSelectedChannelId();
@@ -8031,7 +8077,7 @@ const SUBS = {
   PASSIVE_UPDATE_V2: onPassiveUpdate,
   PRESENCE_UPDATE: onPresenceUpdates,
   USER_PROFILE_FETCH_SUCCESS: onProfileFetched,
-  CONNECTION_OPEN: () => { setTimeout(subscribeVipGuilds, 3000); setTimeout(() => safe(() => syncVipVoice()), 4000); setTimeout(() => safe(() => initFriends()), 5000); },
+  CONNECTION_OPEN: () => { setTimeout(() => safe(() => patchGatewayTyping()), 1500); setTimeout(subscribeVipGuilds, 3000); setTimeout(() => safe(() => syncVipVoice()), 4000); setTimeout(() => safe(() => initFriends()), 5000); },
 };
 
 module.exports = class Lurk {
@@ -8054,6 +8100,7 @@ module.exports = class Lurk {
     if (safe(() => migrateLegacy())) { settingsCache = null; toast(L("Lurk: seus dados do DMTypingTracker foram importados.", "Lurk: your DMTypingTracker data was imported."), { type: "success" }); }
     for (const [ev, fn] of Object.entries(SUBS)) Dispatcher.subscribe(ev, fn);
     patchEarlyDispatch();
+    setTimeout(() => safe(() => patchGatewayTyping()), 2000);
 
     window.__dmttSnipeHook = snipeInterceptor;
     snipeActive = true;
