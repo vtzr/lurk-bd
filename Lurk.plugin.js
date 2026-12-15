@@ -53,6 +53,7 @@ const UPDATE_KEYS = [
 
 const CHANGELOG = [
   { version: "2.19.0", items: [
+    ["new", "Ligações: quando alguém te ligar, a foto da pessoa aparece no canto esquerdo, no mesmo lugar de quem está digitando, pulsando em verde com o ícone de telefone. Clicando, abre o chat da pessoa, sem entrar na ligação. Some sozinho quando a ligação para de tocar.", "Calls: when someone calls you, their picture shows up on the left, in the same spot as who's typing, pulsing green with a phone icon. Clicking it opens their chat without joining the call. It goes away on its own when the call stops ringing."],
     ["new", "Alertas recentes: nova tela na página inicial do Lurk que mostra cada som e aviso que ele deu, com horário, pessoa e motivo (ex.: \"Fulano está online há 3 h hoje, bem mais que o normal\"). Assim, se tocar um som e você não vir nada, dá pra saber o que foi. Também mostra como avisou (som, aviso na tela ou notificação) e quando o alerta foi silenciado pelo modo foco, horário de silêncio ou modo discreto.", "Recent alerts: a new screen on Lurk's home that shows every sound and alert it gave, with the time, the person and the reason (e.g. \"Someone has been online for 3h today, far more than usual\"). So if a sound plays and you don't see anything, you can find out what it was. It also shows how it alerted (sound, on-screen alert or notification) and when an alert was muted by focus mode, quiet hours or discreet mode."],
   ] },
   { version: "2.18.2", items: [
@@ -299,6 +300,7 @@ const SpamRequestStore = store("SpamMessageRequestStore");
 const PresenceStore = store("PresenceStore");
 const MessageStore = store("MessageStore");
 const VoiceStateStore = store("VoiceStateStore");
+const CallStore = store("CallStore");
 const UserGuildSettingsStore = store("UserGuildSettingsStore");
 const RunningGameStore = store("RunningGameStore");
 const SelfPresenceStore = store("SelfPresenceStore");
@@ -4370,25 +4372,90 @@ function TypingAvatar({ session, spinnerType }) {
   );
 }
 
-class BarBoundary extends React.Component {
-  constructor(p) { super(p); this.state = { err: 0 }; this.reset = () => { if (this.state.err) this.setState({ err: 0 }); }; }
-  static getDerivedStateFromError() { return { err: Date.now() }; }
-  componentDidCatch(e) { Logger.error("GuildBar", e); }
-  componentDidMount() { this.unsub = liveBus.sub(this.reset); }
-  componentWillUnmount() { try { this.unsub?.(); } catch {} }
-  render() { return this.state.err ? null : this.props.children; }
+const RING_MAX = 3 * 60000;
+const ringing = new Map();
+function callerOf(channelId) {
+  const me = myId();
+  const states = safe(() => Object.values(VoiceStateStore?.getVoiceStatesForChannel?.(channelId) || {})) || [];
+  const inCall = states.map((v) => v?.userId).find((id) => id && id !== me);
+  if (inCall) return inCall;
+  const ch = ChannelStore?.getChannel?.(channelId);
+  return (ch?.recipients || ch?.rawRecipients?.map((r) => r.id) || []).find((id) => id !== me) || null;
 }
+function setRinging(channelId, list) {
+  const me = myId();
+  const on = Array.isArray(list) && list.includes(me);
+  const had = ringing.has(channelId);
+  if (on) {
+    const prev = ringing.get(channelId);
+    clearTimeout(prev?.timer);
+    ringing.set(channelId, { channelId, userId: callerOf(channelId) || prev?.userId || null, at: prev?.at || Date.now(), timer: setTimeout(() => { ringing.delete(channelId); liveBus.emit(); }, RING_MAX) });
+  } else if (had) {
+    clearTimeout(ringing.get(channelId).timer);
+    ringing.delete(channelId);
+  }
+  if (on || had) liveBus.emit();
+}
+function onCallEvent(e) {
+  const channelId = e?.channelId || e?.channel_id;
+  if (!channelId) return;
+  if (e.type === "CALL_DELETE") return setRinging(channelId, []);
+  setRinging(channelId, e.ringing);
+}
+function onRingVoiceStates(e) {
+  if (!ringing.size) return;
+  const me = myId();
+  for (const v of e?.voiceStates || []) {
+    const r = v?.channelId && ringing.get(v.channelId);
+    if (!r) continue;
+    if (v.userId === me) setRinging(v.channelId, []);
+    else if (!r.userId) { r.userId = v.userId; liveBus.emit(); }
+  }
+}
+function scanRinging() {
+  const calls = safe(() => CallStore?.getCalls?.()) || safe(() => Object.values(CallStore?.getState?.()?.calls || {})) || [];
+  for (const c of calls) if (c?.channelId) setRinging(c.channelId, c.ringing);
+}
+function clearRinging() {
+  for (const r of ringing.values()) clearTimeout(r.timer);
+  ringing.clear();
+}
+function RingingAvatar({ ring }) {
+  const ref = React.useRef(null);
+  const u = ring.userId ? UserStore?.getUser?.(ring.userId) : null;
+  const ch = ChannelStore?.getChannel?.(ring.channelId);
+  const isGroup = ch?.type === 3;
+  const [src, setSrc] = React.useState(() => (u ? avatarOf(u, ring.userId) : null) || defaultAvatar(u, ring.userId));
+  React.useEffect(() => { if (u) setSrc(avatarOf(u, ring.userId)); }, [ring.userId]);
+  const name = u?.globalName || u?.username || (isGroup ? channelLabel(ch) : L("Alguém", "Someone"));
+  const text = isGroup ? L(`${name} está te ligando em ${channelLabel(ch)}`, `${name} is calling you in ${channelLabel(ch)}`) : L(`${name} está te ligando`, `${name} is calling you`);
+  React.useEffect(() => {
+    let tip = null;
+    try { if (ref.current) tip = UI.createTooltip(ref.current, text, { side: "right" }); } catch {}
+    return () => { try { tip?.hide?.(); } catch {} };
+  }, [text]);
+  return h("div", { className: `${gb.itemClass} dmtt-li dmtt-ring-li` },
+    h("span", { className: "dmtt-pill dmtt-ring-pill" }),
+    h("div", { ref, className: "dmtt-item dmtt-ring", role: "button", "aria-label": text, onClick: () => openDM(ring.channelId, ring.userId, isGroup) },
+      h("img", { className: "dmtt-avatar", src, alt: "", draggable: false, onError: () => setSrc(defaultAvatar(u, ring.userId)) }),
+      h("div", { className: "dmtt-overlay dmtt-ring-overlay" }, h(SIcon, { d: ICON_PHONE, size: 18, sw: 2.2 }))));
+}
+const ICON_PHONE = "M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1.9.4 1.8.7 2.7a2 2 0 0 1-.5 2.1L8.1 9.8a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.7.7a2 2 0 0 1 1.8 2z";
 function GuildBarTyping() {
   useBus(liveBus, settingsBus);
   const selected = useSelectedChannelId();
   const s = getSettings();
+  const calls = [...ringing.values()].sort((a, b) => b.at - a.at);
   const list = [...sessions.values()]
     .filter((x) => x.kind !== "guild")
     .filter((x) => !(s.hideWhenChannelOpen && x.channelId === selected))
     .sort((a, b) => b.startedAt - a.startedAt);
-  if (gb.container) gb.container.classList.toggle("dmtt-empty-bar", !list.length);
-  if (!list.length) return null;
-  return h(React.Fragment, null, list.map((x) => h(TypingAvatar, { key: x.key, session: x, spinnerType: s.spinnerType })));
+  const empty = !list.length && !calls.length;
+  if (gb.container) gb.container.classList.toggle("dmtt-empty-bar", empty);
+  if (empty) return null;
+  return h(React.Fragment, null,
+    calls.map((r) => h(RingingAvatar, { key: `ring-${r.channelId}`, ring: r })),
+    list.map((x) => h(TypingAvatar, { key: x.key, session: x, spinnerType: s.spinnerType })));
 }
 
 function Icon({ d, size = 16 }) {
@@ -7670,6 +7737,13 @@ const CSS = `
 .dmtt-overlay > * { color: #fff; transform: scale(.85); }
 .dmtt-pill { position: absolute; left: 0; top: 50%; width: 4px; height: 8px; margin-top: -4px; border-radius: 0 4px 4px 0; background: var(--header-primary, var(--text-strong, #fff)); transition: height .15s, margin-top .15s; }
 .dmtt-li:hover .dmtt-pill { height: 20px; margin-top: -10px; }
+.dmtt-ring { border-radius: 50%; animation: dmtt-in .18s ease-out, dmtt-ring 1.4s ease-out infinite; }
+.dmtt-ring-overlay { background: rgba(35,165,90,.55); }
+.dmtt-ring-overlay > svg { transform: none; animation: dmtt-ring-shake 1.4s ease-in-out infinite; }
+.dmtt-ring-pill { background: #23a55a; height: 20px; margin-top: -10px; }
+.dmtt-item.dmtt-ring:hover { border-radius: 30%; }
+@keyframes dmtt-ring { 0% { box-shadow: 0 0 0 0 rgba(35,165,90,.75); } 70% { box-shadow: 0 0 0 10px rgba(35,165,90,0); } 100% { box-shadow: 0 0 0 0 rgba(35,165,90,0); } }
+@keyframes dmtt-ring-shake { 0%, 50%, 100% { transform: rotate(0); } 10%, 30% { transform: rotate(-14deg); } 20%, 40% { transform: rotate(14deg); } }
 @keyframes dmtt-in { from { transform: scale(.6); opacity: 0; } to { transform: scale(1); opacity: 1; } }
 
 .dmtt-toolbar-btn { position: relative; display: flex; align-items: center; justify-content: center; cursor: pointer; color: var(--interactive-normal, var(--interactive-icon-default)); }
@@ -8124,7 +8198,10 @@ const SUBS = {
   RELATIONSHIP_REMOVE: (a) => { onFriendRemoved(a); onRelationshipRemove(a); },
   MESSAGE_REACTION_ADD: onReactionAdd,
   MESSAGE_REACTION_REMOVE: onReactionRemove,
-  VOICE_STATE_UPDATES: onVoiceStates,
+  VOICE_STATE_UPDATES: (e) => { onVoiceStates(e); safe(() => onRingVoiceStates(e)); },
+  CALL_CREATE: (e) => safe(() => onCallEvent(e)),
+  CALL_UPDATE: (e) => safe(() => onCallEvent(e)),
+  CALL_DELETE: (e) => safe(() => onCallEvent(e)),
   PRESENCE_UPDATES: onPresenceUpdates,
   PASSIVE_UPDATE_V1: onPassiveUpdate,
   PASSIVE_UPDATE_V2: onPassiveUpdate,
@@ -8171,6 +8248,7 @@ module.exports = class Lurk {
     safe(() => initVoice());
     safe(() => initMyCall());
     safe(() => initKnownContacts());
+    safe(() => scanRinging());
     PresenceStore?.addChangeListener?.(onPresenceChange);
     this.onChannelSelect = () => safe(() => placeLastSeen());
     SelectedChannelStore?.addChangeListener?.(this.onChannelSelect);
@@ -8276,6 +8354,7 @@ module.exports = class Lurk {
     try { for (const [ev, fn] of Object.entries(SUBS)) Dispatcher?.unsubscribe(ev, fn); } catch {}
     try { PresenceStore?.removeChangeListener?.(onPresenceChange); } catch {}
     for (const t of devPending.values()) clearTimeout(t.timer);
+    safe(() => clearRinging());
     devPending.clear();
     devLogged.clear();
     try { SelectedChannelStore?.removeChangeListener?.(this.onChannelSelect); } catch {}
