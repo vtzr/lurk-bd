@@ -54,6 +54,7 @@ const UPDATE_KEYS = [
 const CHANGELOG = [
   { version: "2.19.0", items: [
     ["new", "Ligações: quando alguém te ligar, a foto da pessoa aparece no canto esquerdo, no mesmo lugar de quem está digitando, pulsando em verde com o ícone de telefone. Clicando, abre o chat da pessoa, sem entrar na ligação. Some sozinho quando a ligação para de tocar.", "Calls: when someone calls you, their picture shows up on the left, in the same spot as who's typing, pulsing green with a phone icon. Clicking it opens their chat without joining the call. It goes away on its own when the call stops ringing."],
+    ["improved", "Digitando: a barrinha ao lado da foto de quem está digitando agora é roxo-azulada, pra não confundir com a barrinha branca de mensagem não lida do Discord.", "Typing: the little bar next to the picture of who's typing is now blurple, so it doesn't look like Discord's white unread bar."],
     ["new", "Alertas recentes: nova tela na página inicial do Lurk que mostra cada som e aviso que ele deu, com horário, pessoa e motivo (ex.: \"Fulano está online há 3 h hoje, bem mais que o normal\"). Assim, se tocar um som e você não vir nada, dá pra saber o que foi. Também mostra como avisou (som, aviso na tela ou notificação) e quando o alerta foi silenciado pelo modo foco, horário de silêncio ou modo discreto.", "Recent alerts: a new screen on Lurk's home that shows every sound and alert it gave, with the time, the person and the reason (e.g. \"Someone has been online for 3h today, far more than usual\"). So if a sound plays and you don't see anything, you can find out what it was. It also shows how it alerted (sound, on-screen alert or notification) and when an alert was muted by focus mode, quiet hours or discreet mode."],
   ] },
   { version: "2.18.2", items: [
@@ -7735,7 +7736,7 @@ const CSS = `
 .dmtt-item:hover .dmtt-avatar, .dmtt-item:hover .dmtt-overlay { border-radius: 30%; }
 .dmtt-overlay { position: absolute; inset: 0; border-radius: 50%; background: rgba(0,0,0,.5); display: flex; align-items: center; justify-content: center; color: #fff; pointer-events: none; transition: border-radius .15s ease; overflow: hidden; }
 .dmtt-overlay > * { color: #fff; transform: scale(.85); }
-.dmtt-pill { position: absolute; left: 0; top: 50%; width: 4px; height: 8px; margin-top: -4px; border-radius: 0 4px 4px 0; background: var(--header-primary, var(--text-strong, #fff)); transition: height .15s, margin-top .15s; }
+.dmtt-pill { position: absolute; left: 0; top: 50%; width: 4px; height: 8px; margin-top: -4px; border-radius: 0 4px 4px 0; background: #5865f2; transition: height .15s, margin-top .15s; }
 .dmtt-li:hover .dmtt-pill { height: 20px; margin-top: -10px; }
 .dmtt-ring { border-radius: 50%; animation: dmtt-in .18s ease-out, dmtt-ring 1.2s ease-out infinite; }
 .dmtt-ring-overlay { background: rgba(35,165,90,.5); animation: dmtt-ring-flash 1.2s ease-in-out infinite; }
