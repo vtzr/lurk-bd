@@ -7737,12 +7737,14 @@ const CSS = `
 .dmtt-overlay > * { color: #fff; transform: scale(.85); }
 .dmtt-pill { position: absolute; left: 0; top: 50%; width: 4px; height: 8px; margin-top: -4px; border-radius: 0 4px 4px 0; background: var(--header-primary, var(--text-strong, #fff)); transition: height .15s, margin-top .15s; }
 .dmtt-li:hover .dmtt-pill { height: 20px; margin-top: -10px; }
-.dmtt-ring { border-radius: 50%; animation: dmtt-in .18s ease-out, dmtt-ring 1.4s ease-out infinite; }
-.dmtt-ring-overlay { background: rgba(35,165,90,.55); }
-.dmtt-ring-overlay > svg { transform: none; animation: dmtt-ring-shake 1.4s ease-in-out infinite; }
-.dmtt-ring-pill { background: #23a55a; height: 20px; margin-top: -10px; }
+.dmtt-ring { border-radius: 50%; animation: dmtt-in .18s ease-out, dmtt-ring 1.2s ease-out infinite; }
+.dmtt-ring-overlay { background: rgba(35,165,90,.5); animation: dmtt-ring-flash 1.2s ease-in-out infinite; }
+.dmtt-ring-overlay > svg { transform: none; animation: dmtt-ring-shake 1.2s ease-in-out infinite; }
+.dmtt-ring-pill { background: #23a55a; height: 20px; margin-top: -10px; animation: dmtt-ring-pill 1.2s ease-in-out infinite; }
+@keyframes dmtt-ring-flash { 0%, 100% { background: rgba(35,165,90,.25); } 50% { background: rgba(35,165,90,.75); } }
+@keyframes dmtt-ring-pill { 0%, 100% { opacity: .45; } 50% { opacity: 1; } }
 .dmtt-item.dmtt-ring:hover { border-radius: 30%; }
-@keyframes dmtt-ring { 0% { box-shadow: 0 0 0 0 rgba(35,165,90,.75); } 70% { box-shadow: 0 0 0 10px rgba(35,165,90,0); } 100% { box-shadow: 0 0 0 0 rgba(35,165,90,0); } }
+@keyframes dmtt-ring { 0% { box-shadow: 0 0 0 0 rgba(35,165,90,.9); } 70% { box-shadow: 0 0 0 10px rgba(35,165,90,0); } 100% { box-shadow: 0 0 0 0 rgba(35,165,90,0); } }
 @keyframes dmtt-ring-shake { 0%, 50%, 100% { transform: rotate(0); } 10%, 30% { transform: rotate(-14deg); } 20%, 40% { transform: rotate(14deg); } }
 @keyframes dmtt-in { from { transform: scale(.6); opacity: 0; } to { transform: scale(1); opacity: 1; } }
 
