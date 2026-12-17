@@ -53,6 +53,7 @@ const UPDATE_KEYS = [
 
 const CHANGELOG = [
   { version: "2.19.0", items: [
+    ["improved", "Solicitações: a bolinha do botão agora muda de cor conforme a última novidade que você ainda não viu. Verde quando é um pedido de amizade ou um contato novo, e vermelha quando alguém desfez a amizade, desistiu do pedido ou recusou o seu. O número continua contando tudo até você abrir.", "Requests: the button's dot now changes color based on the latest thing you haven't seen. Green for a friend request or a new contact, and red when someone unfriended you, gave up on their request or declined yours. The number still counts everything until you open it."],
     ["fixed", "Lista VIP: ao recarregar o Discord (Ctrl+R), o Lurk não registra mais mudanças falsas de nome, @ ou foto. O Discord mostra primeiro uma cópia antiga do perfil, e o Lurk anotava isso como mudança. Agora ele confirma o perfil atual direto com o Discord antes de registrar. As mudanças falsas que já tinham sido registradas foram removidas.", "VIP list: reloading Discord (Ctrl+R) no longer logs fake name, username or avatar changes. Discord shows an old copy of the profile first, and Lurk logged that as a change. Now it checks the current profile with Discord before logging anything. Fake changes already logged were removed."],
     ["new", "Digitação relâmpago: quando alguém aparece digitando só por um instante e manda a mensagem bem depois, sem aparecer digitando de novo, o Lurk avisa. É o sinal de quem esconde a digitação e deixa escapar o primeiro aviso. Quem digita rápido e manda na hora não conta. Dá pra escolher como avisar em Configurações › Avisos.", "Flash typing: when someone shows up typing for just a moment and sends the message much later without showing as typing again, Lurk lets you know. That's the sign of someone hiding their typing whose first signal slipped through. Quick typing followed by an instant send doesn't count. Choose how you're alerted in Settings › Notifications."],
     ["new", "Ligações: quando alguém te ligar, a foto da pessoa aparece no canto esquerdo, no mesmo lugar de quem está digitando, pulsando em verde com o ícone de telefone. Clicando, abre o chat da pessoa, sem entrar na ligação. Some sozinho quando a ligação para de tocar.", "Calls: when someone calls you, their picture shows up on the left, in the same spot as who's typing, pulsing green with a phone icon. Clicking it opens their chat without joining the call. It goes away on its own when the call stops ringing."],
@@ -7725,12 +7726,26 @@ function placeToolbarButton() {
   const fAnchor = snipeBtn?.isConnected ? snipeBtn : toolbarBtn?.isConnected ? toolbarBtn : document.querySelector('[aria-label="Removed Connection History"]');
   if (fAnchor?.parentElement && fAnchor.nextElementSibling !== friendsBtn) fAnchor.insertAdjacentElement("afterend", friendsBtn);
 }
+function latestFriendsTone() {
+  if (!getSettings().friendsEnabled) return null;
+  const rs = getReqSeen(), ms = getRemovedSeen();
+  let best = 0, tone = null;
+  const take = (at, t) => { if (at > best) { best = at; tone = t; } };
+  for (const r of friendRequests()) if (!r.spam && r.sentAt > rs) take(r.sentAt, "green");
+  for (const r of getRemovedFriends()) if (r.at > ms) take(r.at, "red");
+  const sf = seenOf("contacts:first"), sr = seenOf("contacts:requests"), sd = seenOf("contacts:declined");
+  for (const e of getFirstContacts()) if (e.at > sf) take(e.at, "green");
+  for (const r of getCanceledReqs()) if ((r.canceledAt || 0) > sr) take(r.canceledAt, "red");
+  for (const r of getDeclinedSent()) { const at = r.declinedAt || r.noticedAt || 0; if (at > sd) take(at, "red"); }
+  return tone;
+}
 function updateFriendsBadge() {
   const badge = friendsBtn?.querySelector(".dmtt-toolbar-badge");
   if (!badge) return;
   const n = getSettings().showBadge ? safe(() => newFriendsCount()) || 0 : 0;
   badge.hidden = !n;
   badge.textContent = n > 99 ? "99+" : String(n);
+  badge.classList.toggle("is-green", !!n && safe(() => latestFriendsTone()) === "green");
 }
 function updateBadge() {
   const badge = toolbarBtn?.querySelector(".dmtt-toolbar-badge");
@@ -7900,6 +7915,7 @@ const CSS = `
 .dmtt-toolbar-btn:hover { opacity: 1; }
 .dmtt-toolbar-icon { width: 20px; height: 20px; display: block; }
 .dmtt-toolbar-badge { top: -5px !important; right: -7px !important; }
+.dmtt-toolbar-badge.is-green { background: #23a55a !important; }
 .dmtt-toolbar-badge { position: absolute; top: -4px; right: -6px; min-width: 16px; height: 16px; padding: 0 4px; box-sizing: border-box; border-radius: 8px; background: #ff3b30; color: #fff; font-size: 11px; font-weight: 700; line-height: 16px; text-align: center; pointer-events: none; }
 .dmtt-toolbar-badge[hidden] { display: none; }
 
