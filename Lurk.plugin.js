@@ -54,7 +54,7 @@ const UPDATE_KEYS = [
 const CHANGELOG = [
   { version: "2.19.0", items: [
     ["fixed", "Lista VIP: ao recarregar o Discord (Ctrl+R), o Lurk não registra mais mudanças falsas de nome, @ ou foto. O Discord mostra primeiro uma cópia antiga do perfil, e o Lurk anotava isso como mudança. Agora ele confirma o perfil atual direto com o Discord antes de registrar. As mudanças falsas que já tinham sido registradas foram removidas.", "VIP list: reloading Discord (Ctrl+R) no longer logs fake name, username or avatar changes. Discord shows an old copy of the profile first, and Lurk logged that as a change. Now it checks the current profile with Discord before logging anything. Fake changes already logged were removed."],
-    ["new", "Digitação relâmpago: quando alguém aparece digitando por menos de 1s e logo manda a mensagem, o Lurk avisa. Costuma acontecer com quem esconde a digitação e deixa escapar o primeiro sinal. Dá pra escolher como avisar em Configurações › Avisos.", "Flash typing: when someone shows up typing for under 1s and sends right away, Lurk lets you know. It usually happens when someone hides their typing and the first signal slips through. Choose how you're alerted in Settings › Notifications."],
+    ["new", "Digitação relâmpago: quando alguém aparece digitando só por um instante e manda a mensagem bem depois, sem aparecer digitando de novo, o Lurk avisa. É o sinal de quem esconde a digitação e deixa escapar o primeiro aviso. Quem digita rápido e manda na hora não conta. Dá pra escolher como avisar em Configurações › Avisos.", "Flash typing: when someone shows up typing for just a moment and sends the message much later without showing as typing again, Lurk lets you know. That's the sign of someone hiding their typing whose first signal slipped through. Quick typing followed by an instant send doesn't count. Choose how you're alerted in Settings › Notifications."],
     ["new", "Ligações: quando alguém te ligar, a foto da pessoa aparece no canto esquerdo, no mesmo lugar de quem está digitando, pulsando em verde com o ícone de telefone. Clicando, abre o chat da pessoa, sem entrar na ligação. Some sozinho quando a ligação para de tocar.", "Calls: when someone calls you, their picture shows up on the left, in the same spot as who's typing, pulsing green with a phone icon. Clicking it opens their chat without joining the call. It goes away on its own when the call stops ringing."],
     ["improved", "Digitando: a barrinha ao lado da foto de quem está digitando agora é roxo-azulada, pra não confundir com a barrinha branca de mensagem não lida do Discord.", "Typing: the little bar next to the picture of who's typing is now blurple, so it doesn't look like Discord's white unread bar."],
     ["new", "Alertas recentes: nova tela na página inicial do Lurk que mostra cada som e aviso que ele deu, com horário, pessoa e motivo (ex.: \"Fulano está online há 3 h hoje, bem mais que o normal\"). Assim, se tocar um som e você não vir nada, dá pra saber o que foi. Também mostra como avisou (som, aviso na tela ou notificação) e quando o alerta foi silenciado pelo modo foco, horário de silêncio ou modo discreto.", "Recent alerts: a new screen on Lurk's home that shows every sound and alert it gave, with the time, the person and the reason (e.g. \"Someone has been online for 3h today, far more than usual\"). So if a sound plays and you don't see anything, you can find out what it was. It also shows how it alerted (sound, on-screen alert or notification) and when an alert was muted by focus mode, quiet hours or discreet mode."],
@@ -1884,6 +1884,7 @@ function onTypingStart(action) {
     const { channelId, userId } = action || {};
     if (!channelId || !userId || userId === myId()) return;
     typingSeen.set(`${channelId}:${userId}`, Date.now());
+    { const fw = flashWatch.get(`${channelId}:${userId}`); if (fw) { clearTimeout(fw.timer); flashWatch.delete(`${channelId}:${userId}`); } }
     if (isVip(userId) && !isIgnoredPlace(channelId, action.guildId) && getInvisAct()[userId] && rawPresence(userId)?.status === "offline") { getInvisAct()[userId] = Date.now(); saveInvisSoon(); }
     const info = classify(channelId, userId);
     if (!info) return;
@@ -1950,8 +1951,9 @@ function onMessageCreate(action) {
     const channelId = action.channelId || msg.channel_id;
     const userId = msg.author.id;
     const key = `${channelId}:${userId}`;
-    if (sessions.has(key)) endSession(key, false, "sent");
+    if (sessions.has(key)) { flashWatch.delete(key); endSession(key, false, "sent"); }
     else {
+      checkFlash(key);
       const pend = pendingSent.get(key);
       if (pend) {
         clearTimeout(pend.timer);
@@ -2658,8 +2660,23 @@ function restoreBackup(b) {
   updateBadge();
 }
 
-const FLASH_MS = 1500;
-function notifyFlash(sess) {
+const FLASH_GAP = 3 * 60000;
+const flashWatch = new Map();
+const fmtGap = (ms) => { const s = Math.round(ms / 1000); return s < 60 ? `${s}s` : `${Math.floor(s / 60)} min${s % 60 ? ` e ${s % 60}s` : ""}`; };
+const fmtGapEn = (ms) => { const s = Math.round(ms / 1000); return s < 60 ? `${s}s` : `${Math.floor(s / 60)} min${s % 60 ? ` ${s % 60}s` : ""}`; };
+function armFlash(key, sess) {
+  clearTimeout(flashWatch.get(key)?.timer);
+  flashWatch.set(key, { channelId: sess.channelId, userId: sess.userId, lastTypingAt: sess.lastTypingAt, timer: setTimeout(() => flashWatch.delete(key), FLASH_GAP) });
+}
+function checkFlash(key) {
+  const w = flashWatch.get(key);
+  if (!w) return;
+  clearTimeout(w.timer);
+  flashWatch.delete(key);
+  const gap = Date.now() - w.lastTypingAt;
+  if (gap > TYPING_TIMEOUT && gap <= FLASH_GAP) safe(() => notifyFlash(w, gap));
+}
+function notifyFlash(sess, gap) {
   const s = getSettings();
   if (isIgnoredUser(sess.userId) || isIgnoredPlace(sess.channelId)) return;
   const ch = ChannelStore?.getChannel?.(sess.channelId);
@@ -2668,7 +2685,7 @@ function notifyFlash(sess) {
   const where = isGroup ? L(` em ${channelLabel(ch)}`, ` in ${channelLabel(ch)}`) : "";
   notify({
     title: L("Digitação relâmpago", "Flash typing"),
-    text: L(`${name} apareceu digitando por menos de 1s${where} e logo mandou a mensagem. Pode estar escondendo a digitação.`, `${name} showed up typing for under 1s${where} and sent right away. They may be hiding their typing.`),
+    text: L(`${name} apareceu digitando só por um instante${where} e mandou a mensagem ${fmtGap(gap)} depois, sem aparecer digitando de novo. Provavelmente está escondendo a digitação.`, `${name} showed up typing for just a moment${where} and sent the message ${fmtGapEn(gap)} later without showing as typing again. They're probably hiding their typing.`),
     icon: avatarOf(UserStore?.getUser?.(sess.userId), sess.userId),
     onClick: () => openDM(sess.channelId, sess.userId, isGroup),
     toast: s.flashToast, desktop: s.flashDesktop, sound: s.flashSound,
@@ -2680,7 +2697,7 @@ function endSession(key, register, why) {
   clearTimeout(sess.timer);
   sessions.delete(key);
   liveBus.emit();
-  if (why === "sent" && sess.kind !== "guild" && sess.signals === 1 && Date.now() - sess.startedAt < FLASH_MS) safe(() => notifyFlash(sess));
+  if (register && sess.kind !== "guild" && sess.signals === 1) armFlash(key, sess);
   if (!register) return;
   try { registerSession(sess, key); } catch (e) { Logger.error("TYPING_END", e); }
 }
@@ -7310,7 +7327,7 @@ function settingsPages() {
         { title: L("Geral", "General"), footer: L("Desligado: o Lurk não mostra nenhum aviso dentro do Discord (toast), nem confirmações. Notificações do Windows e sons continuam seguindo as opções abaixo.", "Off: Lurk shows no in-app notifications (toasts) at all, not even confirmations. Desktop notifications and sounds still follow the options below."), items: [sw("toastsEnabled", L("Avisos dentro do Discord", "In-app notifications"))] },
         { title: L("Começou a digitar pra você", "Started typing to you"), footer: L("Avisa no instante em que alguém começa a digitar.", "Fires the moment someone starts typing."), items: channelsRows("start") },
         { title: NAMES.typing(), items: [...channelsRows("notify"), sw("notifyEachAttempt", L("Avisar a cada tentativa", "Notify on every attempt"), L("Desligado: só na primeira vez.", "Off: only the first time."))] },
-        { title: L("Digitação relâmpago", "Flash typing"), footer: L("Quando alguém aparece digitando por menos de 1s e logo manda a mensagem. Costuma acontecer quando a pessoa usa algo pra esconder a digitação e o primeiro sinal escapa.", "When someone shows up typing for under 1s and sends right away. It usually happens when they hide their typing and the first signal slips through."), items: channelsRows("flash") },
+        { title: L("Digitação relâmpago", "Flash typing"), footer: L("Quando alguém aparece digitando só por um instante e manda a mensagem bem depois, sem aparecer digitando de novo. É o sinal de quem esconde a digitação e deixa escapar o primeiro aviso.", "When someone shows up typing for just a moment and sends much later without showing as typing again. That's the sign of someone hiding their typing whose first signal slipped through."), items: channelsRows("flash") },
         { title: L("Ghost ping, resposta apagada e reação", "Ghost ping, deleted reply and reaction"), items: channelsRows("mention") },
         { title: L("Palavras-chave", "Keywords"), items: channelsRows("keyword") },
         { title: NAMES.vip(), footer: L("Quais eventos avisam é escolhido no perfil de cada VIP.", "Which events notify you is set on each VIP's profile."), items: channelsRows("vip") },
@@ -8505,6 +8522,8 @@ module.exports = class Lurk {
     sessions.clear();
     pendingSent.forEach((p) => clearTimeout(p.timer));
     pendingSent.clear();
+    flashWatch.forEach((w) => clearTimeout(w.timer));
+    flashWatch.clear();
     for (const id of [...vipVoice.keys()]) safe(() => closeVoice(id, true));
     safe(() => endMyCall(true));
     clearTimeout(mediaLimitTimer); mediaQueue.length = 0; closeViewer();
