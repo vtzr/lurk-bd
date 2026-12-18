@@ -7169,7 +7169,33 @@ function CallPeople({ v, live, peers }) {
   const label = live
     ? (peers.length ? h("span", { className: "dmtt-cc-count is-live" }, h("span", { className: "dmtt-cc-ld" }), L(`${peers.length + 1} na call`, `${peers.length + 1} in the call`)) : h("span", { className: "dmtt-cc-count" }, h("span", { className: "dmtt-cc-ld is-off" }), L("sozinho", "alone")))
     : h("span", { className: "dmtt-cc-count" }, others.length ? L(`esteve com ${others.length}`, `was with ${others.length}`) : meIn ? L("só com você", "just with you") : L("ficou sozinho", "was alone"));
-  return h("span", { className: `dmtt-cc-side ${live ? "" : "is-past"}` }, label, h(PeerStack, { peers, max: peers.length > 4 ? 3 : 4 }));
+  return h("span", { className: `dmtt-cc-side ${live ? "" : "is-past"}` }, label, live && v.now?.streamed ? h(StreamThumb, { v, fallback: h(PeerStack, { peers, max: peers.length > 4 ? 3 : 4 }) }) : h(PeerStack, { peers, max: peers.length > 4 ? 3 : 4 }));
+}
+function StreamThumb({ v, fallback }) {
+  useBus(streamBus, mediaBus);
+  const [pos, setPos] = React.useState(null);
+  const ref = React.useRef(null);
+  const shot = streamShotsOf(v.userId, streamStartOf(v))[0];
+  const full = shot ? mediaFilePath(v.userId, shot.file) : null;
+  const url = useLocalUrl(full);
+  if (!url) return fallback || null;
+  const show = () => {
+    const r = ref.current?.getBoundingClientRect();
+    if (!r) return;
+    const w = 336, hgt = 222;
+    const left = r.left - w - 12 >= 8 ? r.left - w - 12 : Math.min(window.innerWidth - w - 8, r.right + 12);
+    const top = Math.max(8, Math.min(window.innerHeight - hgt - 8, r.top + r.height / 2 - hgt / 2));
+    setPos({ left, top });
+  };
+  const portal = ReactDOMClient?.createPortal || BdApi.ReactDOM?.createPortal;
+  const open = (e) => { e.stopPropagation(); openViewer({ uid: v.userId, a: { name: L("Transmissão", "Stream"), local: shot.file, type: "image/jpeg" }, kind: "image", full, name: L("Transmissão", "Stream") }); };
+  const pop = pos ? h("div", { className: "dmtt-sthumb-pop", style: pos },
+    h("div", { className: "dmtt-sthumb-pop-img" }, h("img", { src: url, alt: "" }), h("span", { className: "dmtt-sprev-live" }, L("AO VIVO", "LIVE"))),
+    h("div", { className: "dmtt-sthumb-pop-cap" }, h("b", null, nameOf(v.userId, getVipList()[v.userId] || {})), h("span", null, L(`prévia de ${fmtHM(shot.at)}`, `preview from ${fmtHM(shot.at)}`)))) : null;
+  return h("span", { ref, className: "dmtt-sthumb", role: "button", tabIndex: 0, title: "", onClick: open, onMouseEnter: show, onMouseLeave: () => setPos(null) },
+    h("img", { src: url, alt: "" }),
+    h("span", { className: "dmtt-sthumb-dot" }),
+    pop && portal ? portal(pop, document.body) : null);
 }
 function CallCard({ v, live, title, onToggle, avatarId }) {
   const end = live ? Date.now() : v.leftAt;
@@ -8437,6 +8463,14 @@ button.dmtt-row:active { background: var(--background-modifier-active, rgba(255,
 .dmtt-used-ico { display: inline-flex; color: var(--c-muted); }
 .dmtt-used-ico.dmtt-flag-streamed { color: #9b84ee; }
 .dmtt-used-ico.dmtt-flag-video { color: #3ba55c; }
+.dmtt-sthumb { position: relative; display: block; width: 82px; height: 46px; border-radius: 6px; overflow: hidden; background: #000; cursor: zoom-in; box-shadow: 0 0 0 1px rgba(255,255,255,.08); }
+.dmtt-sthumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.dmtt-sthumb-dot { position: absolute; left: 5px; top: 5px; width: 7px; height: 7px; border-radius: 50%; background: #f23f42; box-shadow: 0 0 0 2px rgba(0,0,0,.45); }
+.dmtt-sthumb-pop { position: fixed; z-index: 10000; width: 336px; padding: 8px; border-radius: 10px; background: var(--background-floating, #111214); box-shadow: 0 8px 24px rgba(0,0,0,.45); pointer-events: none; }
+.dmtt-sthumb-pop-img { position: relative; border-radius: 6px; overflow: hidden; background: #000; aspect-ratio: 16 / 9; }
+.dmtt-sthumb-pop-img img { width: 100%; height: 100%; object-fit: contain; display: block; }
+.dmtt-sthumb-pop-cap { display: flex; justify-content: space-between; gap: 8px; padding: 7px 2px 1px; font-size: 12.5px; color: var(--text-muted, #949ba4); }
+.dmtt-sthumb-pop-cap b { color: var(--header-primary, #f2f3f5); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dmtt-sprev { display: flex; flex-direction: column; gap: 6px; margin-bottom: 10px; }
 .dmtt-sprev-img { position: relative; display: block; width: 100%; padding: 0; border: 0; border-radius: 10px; overflow: hidden; background: #000; cursor: zoom-in; aspect-ratio: 16 / 9; }
 .dmtt-sprev-img img { width: 100%; height: 100%; object-fit: contain; display: block; }
