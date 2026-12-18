@@ -1215,6 +1215,37 @@ function useVisible() {
   }, [seen]);
   return [ref, seen];
 }
+async function imageBytesOf(src) {
+  if (/^(blob|data):/.test(src)) return new Uint8Array(await (await fetch(src)).arrayBuffer());
+  return fetchBytes(src, 40 * 1048576);
+}
+async function copyImage(src) {
+  try {
+    const bytes = await imageBytesOf(src);
+    const bmp = await createImageBitmap(new Blob([bytes]));
+    const c = document.createElement("canvas");
+    c.width = bmp.width; c.height = bmp.height;
+    c.getContext("2d").drawImage(bmp, 0, 0);
+    const blob = await new Promise((r) => c.toBlob(r, "image/png"));
+    if (!blob) throw new Error("png");
+    let ok = false;
+    try { await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]); ok = true; } catch {}
+    if (!ok) { window.DiscordNative.clipboard.copyImage(new Uint8Array(await blob.arrayBuffer()), src); ok = true; }
+    toast(L("Imagem copiada", "Image copied"), { type: "success" });
+  } catch {
+    toast(L("Não foi possível copiar a imagem", "Couldn't copy the image"), { type: "error" });
+  }
+}
+function imageMenu(e) {
+  const img = e.target?.closest?.("img");
+  const src = img?.currentSrc || img?.src;
+  if (!src || !BdApi.ContextMenu?.open) return;
+  e.preventDefault();
+  e.stopPropagation();
+  if (document.fullscreenElement) return;
+  const menu = BdApi.ContextMenu.buildMenu([{ type: "text", label: L("Copiar imagem", "Copy image"), action: () => { copyImage(src); } }]);
+  safe(() => BdApi.ContextMenu.open(e, menu));
+}
 const showInFolder = (full) => safe(() => window.DiscordNative?.fileManager?.showItemInFolder?.(full));
 const viewer = { item: null };
 const viewerBus = createBus();
@@ -1270,8 +1301,9 @@ function MediaViewer() {
   const mediaRef = React.useRef(null);
   const fsRef = React.useRef(null);
   const [fs, setFs] = React.useState(false);
+  const [fsMenu, setFsMenu] = React.useState(null);
   React.useEffect(() => {
-    const on = () => setFs(!!document.fullscreenElement && document.fullscreenElement === fsRef.current);
+    const on = () => { setFs(!!document.fullscreenElement && document.fullscreenElement === fsRef.current); setFsMenu(null); };
     document.addEventListener("fullscreenchange", on);
     return () => document.removeEventListener("fullscreenchange", on);
   }, []);
@@ -1294,7 +1326,9 @@ function MediaViewer() {
       h("button", { className: "dmtt-viewer-btn", onClick: closeViewer, "aria-label": L("Fechar", "Close") }, h(SIcon, { d: "M6 6l12 12M18 6L6 18", size: 16 }))),
     h("div", { className: "dmtt-viewer-stage", onClick: (e) => { if (e.target === e.currentTarget) closeViewer(); } },
       !src ? h("div", { className: "dmtt-viewer-wait" }, it.full ? L("Carregando…", "Loading…") : L("Este arquivo não foi salvo a tempo e o Discord já removeu o original.", "This file wasn't saved in time and Discord already removed the original."))
-        : h("div", { ref: fsRef, className: `dmtt-viewer-fs ${fs ? "is-fs" : ""}`, onClick: (e) => { if (fs && e.target === e.currentTarget) exitFull(e); } },
+        : h("div", { ref: fsRef, className: `dmtt-viewer-fs ${fs ? "is-fs" : ""}`, onClick: (e) => { setFsMenu(null); if (fs && e.target === e.currentTarget) exitFull(e); }, onContextMenu: (e) => { if (!fs) return; e.preventDefault(); e.stopPropagation(); if (e.target.tagName === "IMG") setFsMenu({ x: e.clientX, y: e.clientY, src: e.target.currentSrc || e.target.src }); } },
+            fs && fsMenu ? h("div", { className: "dmtt-fsmenu", style: { left: Math.min(fsMenu.x, window.innerWidth - 180), top: Math.min(fsMenu.y, window.innerHeight - 50) } },
+              h("button", { onClick: (e) => { e.stopPropagation(); copyImage(fsMenu.src); setFsMenu(null); } }, L("Copiar imagem", "Copy image"))) : null,
             it.kind === "video" ? h("video", { ref: mediaRef, src, controls: true, autoPlay: true, playsInline: true })
               : h("img", { ref: mediaRef, src, alt: "", onClick: () => (fs ? null : full()), style: { cursor: fs ? "default" : "zoom-in" } }),
             fs ? h("button", { className: "dmtt-viewer-fsclose", onClick: exitFull, "aria-label": L("Fechar tela cheia", "Exit full screen"), title: L("Fechar tela cheia", "Exit full screen") }, h(SIcon, { d: "M6 6l12 12M18 6L6 18", size: 22 })) : null)));
@@ -5220,7 +5254,7 @@ function App({ initial, onClose }) {
   const top = stack[stack.length - 1];
   const prev = stack[stack.length - 2];
   return h(NavCtx.Provider, { value: { ...nav, stack } },
-    h("div", { className: "dmtt-app", ref: appRef },
+    h("div", { className: "dmtt-app", ref: appRef, onContextMenu: imageMenu },
       h("div", { className: "dmtt-navbar" },
         prev ? h("button", { className: "dmtt-back", onClick: nav.pop }, h(Icon, { d: ICON_BACK, size: 18 }), h("span", null, screenTitle(prev))) : h("span", { className: "dmtt-brand" }, h(SIcon, { d: LURK_ICON(), size: 15 }), "Lurk"),
         h("span", { className: "dmtt-navbar-spacer" }),
@@ -8849,6 +8883,9 @@ button.dmtt-fr > .dmtt-chev { align-self: center; }
 .dmtt-viewer-fs.is-fs img, .dmtt-viewer-fs.is-fs video { width: 100vw; height: 100vh; max-width: none; max-height: none; object-fit: contain; border-radius: 0; background: #000; }
 .dmtt-viewer-fsclose { position: absolute; top: 18px; right: 18px; width: 44px; height: 44px; display: flex; align-items: center; justify-content: center; border: 0; border-radius: 50%; background: rgba(0,0,0,.35); color: rgba(255,255,255,.85); cursor: pointer; backdrop-filter: blur(6px); transition: background .15s, color .15s; }
 .dmtt-viewer-fsclose:hover { background: rgba(0,0,0,.6); color: #fff; }
+.dmtt-fsmenu { position: fixed; z-index: 3; min-width: 168px; padding: 6px; border-radius: 8px; background: var(--background-floating, #111214); box-shadow: 0 8px 24px rgba(0,0,0,.5); }
+.dmtt-fsmenu button { display: block; width: 100%; padding: 8px 10px; border: 0; border-radius: 4px; background: none; color: #dbdee1; font-size: 14px; text-align: left; cursor: pointer; }
+.dmtt-fsmenu button:hover { background: #5865f2; color: #fff; }
 .dmtt-viewer-wait { color: rgba(255,255,255,.7); font-size: 13px; }
 .dmtt-pc-banner { width: 120px; height: 42px; border-radius: 8px; object-fit: cover; }
 .dmtt-pc-none { font-size: 12px; color: var(--text-muted); }
