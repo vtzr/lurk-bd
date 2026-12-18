@@ -2288,12 +2288,26 @@ function saveLiveVoiceSoon() {
 const STREAM_SUB = "Transmissões";
 const STREAM_MAX = 600;
 const getStreamShots = () => Data.load(k("streamShots")) || {};
-const streamState = { blockedUntil: 0, last: new Map(), busy: false, status: null };
+const streamState = { blockedUntil: 0, last: new Map(), lastUrl: new Map(), busy: false, status: null };
 const streamBus = createBus();
 function streamKeyOf(v) {
   if (!v?.channelId || !v?.userId) return null;
   return v.guildId ? `guild:${v.guildId}:${v.channelId}:${v.userId}` : `call:${v.channelId}:${v.userId}`;
 }
+const pad2 = (n) => String(n).padStart(2, "0");
+const stampOf = (at) => { const d = new Date(at); return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}_${pad2(d.getHours())}-${pad2(d.getMinutes())}-${pad2(d.getSeconds())}`; };
+function streamStartOf(v) {
+  const on = (v.events || []).filter((e) => e.flag === "streamed" && e.on).pop();
+  return on?.at || v.joinedAt || Date.now();
+}
+function streamPlaceOf(v) {
+  const ch = safe(() => ChannelStore?.getChannel?.(v.channelId)) || null;
+  const chName = ch?.name || v.channelName || "";
+  if (!v.guildId) return chName ? `Grupo ${chName}` : "Call no privado";
+  const gName = safe(() => GuildStore?.getGuild?.(v.guildId)?.name) || v.guildName || "Servidor";
+  return chName ? `${gName} - ${chName}` : gName;
+}
+const normUrl = (u) => { try { const x = new URL(u); return x.origin + x.pathname; } catch { return String(u || "").split("?")[0]; } };
 function bytesSig(b) {
   let x = 2166136261 >>> 0;
   const step = Math.max(1, Math.floor(b.length / 4096));
@@ -2313,10 +2327,16 @@ async function captureStream(v) {
   }
   const url = res?.body?.url;
   if (!url) return;
-  const bytes = await fetchBytes(url, 20 * 1048576).catch(() => null);
-  if (!bytes?.length) return;
   streamState.status = { ok: true, at: Date.now() };
+  const start = streamStartOf(v);
+  const uKey = `${v.userId}|${start}`;
+  if (streamState.lastUrl.get(uKey) === normUrl(url)) return;
+  const full = (() => { try { const x = new URL(url); ["width", "height", "quality"].forEach((q) => x.searchParams.delete(q)); return x.toString(); } catch { return url; } })();
+  let bytes = await fetchBytes(full, 20 * 1048576).catch(() => null);
+  if (!bytes?.length && full !== url) bytes = await fetchBytes(url, 20 * 1048576).catch(() => null);
+  if (!bytes?.length) return;
   const sig = bytesSig(bytes);
+  streamState.lastUrl.set(uKey, normUrl(url));
   const prev = streamState.last.get(v.userId);
   const all = getStreamShots();
   const list = all[v.userId] || [];
@@ -2324,15 +2344,22 @@ async function captureStream(v) {
   const dir = findUserDir(v.userId, true);
   const sub = Files.join(dir, STREAM_SUB);
   if (!Files.exists(sub)) Files.mkdir(sub);
+  const known = list.find((x) => x.stream === start && x.folder);
+  const folder = known?.folder || `${stampOf(start).slice(0, 16)} - ${cleanName(streamPlaceOf(v), 60) || "Transmissão"}`;
+  const sdir = Files.join(sub, folder);
+  if (!Files.exists(sdir)) Files.mkdir(sdir);
   const at = Date.now();
-  const d = new Date(at);
-  const pad = (n) => String(n).padStart(2, "0");
   const ext = extOf(url) && IMAGE_EXT.includes(extOf(url)) ? extOf(url) : "jpg";
-  const file = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}_${pad(d.getHours())}-${pad(d.getMinutes())}-${pad(d.getSeconds())}.${ext}`;
-  await Files.write(Files.join(sub, file), bytes);
+  const n = list.filter((x) => x.stream === start).length + 1;
+  const file = `${String(n).padStart(3, "0")}_${stampOf(at).slice(11)}.${ext}`;
+  await Files.write(Files.join(sdir, file), bytes);
   streamState.last.set(v.userId, sig);
-  list.unshift({ at, file: `${STREAM_SUB}/${file}`, sig, channelId: v.channelId, guildId: v.guildId || null, joinedAt: v.joinedAt });
-  for (const old of list.splice(STREAM_MAX)) safe(() => { const f = mediaFilePath(v.userId, old.file); if (f) Files.remove(f); });
+  list.unshift({ at, file: `${STREAM_SUB}/${folder}/${file}`, folder, stream: start, place: streamPlaceOf(v), sig, channelId: v.channelId, guildId: v.guildId || null, joinedAt: v.joinedAt });
+  for (const old of list.splice(STREAM_MAX)) safe(() => {
+    const f = mediaFilePath(v.userId, old.file);
+    if (f) Files.remove(f);
+    if (old.folder && !list.some((x) => x.folder === old.folder)) { const fd = Files.join(sub, old.folder); if (Files.exists(fd) && !Files.list(fd).length) Files.remove(fd); }
+  });
   all[v.userId] = list;
   Data.save(k("streamShots"), all);
   mediaBus.emit();
@@ -2342,6 +2369,7 @@ async function streamTick() {
   const s = getSettings();
   if (!s.vipStreamShots || !s.mediaSave || streamState.busy || Date.now() < streamState.blockedUntil) return;
   const live = [...vipVoice.values()].filter((v) => v?.now?.streamed && isVip(v.userId));
+  for (const key of [...streamState.lastUrl.keys()]) if (!live.some((v) => key === `${v.userId}|${streamStartOf(v)}`)) streamState.lastUrl.delete(key);
   if (!live.length) return;
   streamState.busy = true;
   try { for (const v of live) await captureStream(v).catch(() => {}); } finally { streamState.busy = false; }
@@ -7348,7 +7376,7 @@ function galleryItems(uid) {
       items.push({ key: `${field}:${e.file}`, kind: "profile", at: e.at || Files.stat(mediaFilePath(uid, e.file))?.at || 0, a: { name: field === "banner" ? "Banner" : L("Foto de perfil", "Avatar"), local: e.file, type: `image/${extOf(e.file) || "png"}` } });
     }
   }
-  for (const x of streamShotsOf(uid)) items.push({ key: `stream:${x.file}`, kind: "stream", at: x.at, a: { name: `${L("Transmissão", "Stream")} ${fmtHM(x.at)}`, local: x.file, type: "image/jpeg" } });
+  for (const x of streamShotsOf(uid)) items.push({ key: `stream:${x.file}`, kind: "stream", at: x.at, stream: x.stream || x.at, place: x.place || null, a: { name: `${L("Transmissão", "Stream")} ${fmtHM(x.at)}`, local: x.file, type: "image/jpeg" } });
   for (const m of loadVip().messages) {
     if (m.userId !== uid) continue;
     (m.attachments || []).forEach((a, i) => {
@@ -7358,6 +7386,20 @@ function galleryItems(uid) {
     });
   }
   return items.sort((x, y) => y.at - x.at);
+}
+function streamGroups(items) {
+  const map = new Map();
+  for (const x of items) {
+    if (!map.has(x.stream)) map.set(x.stream, { key: `s${x.stream}`, start: x.stream, place: x.place, items: [] });
+    map.get(x.stream).items.push(x);
+  }
+  return [...map.values()].sort((a, b) => b.start - a.start).map((g) => {
+    g.items.sort((a, b) => a.at - b.at);
+    const n = g.items.length;
+    const day = new Date(g.start);
+    g.label = `${pad2(day.getDate())}/${pad2(day.getMonth() + 1)} ${fmtHM(g.start)}${g.place ? ` · ${g.place}` : ""} · ${n} ${L(plural(n, "captura", "capturas"), plural(n, "capture", "captures"))}`;
+    return g;
+  });
 }
 function VipGalleryScreen({ userId: id }) {
   useBus(mediaBus, vipBus);
@@ -7374,7 +7416,10 @@ function VipGalleryScreen({ userId: id }) {
   return h(React.Fragment, null,
     h(LargeTitle, { title: L("Galeria", "Gallery"), subtitle: nameOf(id, entry) }),
     all.length ? h(Segmented, { value: filter, onChange: (v) => { setFilter(v); setLimit(60); }, options: opts }) : null,
-    list.length ? groupByDay(list.slice(0, limit), (x) => x.at || Date.now()).map((g) => h("section", { key: g.label, className: "dmtt-sec" },
+    list.length && filter === "stream" ? streamGroups(list.slice(0, limit)).map((g) => h("section", { key: g.key, className: "dmtt-sec" },
+      h("div", { className: "dmtt-sec-h" }, g.label),
+      h("div", { className: "dmtt-gallery" }, g.items.map((x) => h(MediaThumb, { key: x.key, uid: id, a: x.a })))))
+    : list.length ? groupByDay(list.slice(0, limit), (x) => x.at || Date.now()).map((g) => h("section", { key: g.label, className: "dmtt-sec" },
       h("div", { className: "dmtt-sec-h" }, g.label),
       h("div", { className: "dmtt-gallery" }, g.items.map((x) => h(MediaThumb, { key: x.key, uid: id, a: x.a, deleted: x.deleted })))))
       : h(Empty, { icon: "gallery", title: L("Nada na galeria ainda", "Nothing in the gallery yet") }, L("Fotos de perfil, banners, fotos e vídeos que o Lurk salvar dessa pessoa aparecem aqui.", "Avatars, banners, photos and videos Lurk saves from this person show up here.")),
