@@ -53,6 +53,7 @@ const UPDATE_KEYS = [
 
 const CHANGELOG = [
   { version: "2.19.0", items: [
+    ["improved", "Lista VIP: os cards de call foram redesenhados. O servidor (com o ícone dele) e o nome da call ganharam uma linha cada, sem espremer nomes longos. Em calls no privado ou em grupo aparece \"Call no privado\" ou \"Call em grupo\", e uma etiqueta quando você estava junto. Na call ao vivo, etiquetas coloridas mostram se a pessoa está mutada, com áudio desativado, transmitindo ou com a câmera ligada, e há quanto tempo. No histórico, ficam em cinza só a câmera e a tela, com o tempo total. Do lado, quantas pessoas estão na call e quem são.", "VIP list: call cards were redesigned. The server (with its icon) and the call name each get their own line, so long names aren't squeezed. DM and group calls show \"DM call\" or \"Group call\", with a tag when you were there. In a live call, colored tags show whether they're muted, deafened, sharing their screen or on camera, and for how long. In history, only camera and screen stay, in gray, with the total time. On the side: how many people are in the call and who."],
     ["improved", "Lista VIP: na call, quem continua lá fica em cima, na ordem de quem está há mais tempo. Quem saiu vai pra baixo, separado em \"Saíram da call\", com quem saiu por último primeiro.", "VIP list: in a call, people still there are on top, longest first. People who left move below, under \"Left the call\", most recent first."],
     ["fixed", "Lista VIP: se o VIP estiver em call e você reiniciar ou fechar o Discord, a contagem não zera mais. O Lurk guarda quando ele entrou e a sessão da call, e ao abrir de novo confere se ele continua na mesma. Se continuar, segue contando desde a entrada. Se ele saiu enquanto o Discord estava fechado, a call antiga é fechada com o último horário em que o Lurk ainda viu ele lá.", "VIP list: if a VIP is in a call and you restart or close Discord, the timer no longer resets. Lurk saves when they joined and the call session, and when it opens again it checks whether they're still in the same one. If so, it keeps counting from when they joined. If they left while Discord was closed, the old call is closed at the last time Lurk still saw them there."],
     ["improved", "Solicitações: a bolinha do botão agora muda de cor conforme a última novidade que você ainda não viu. Verde quando é um pedido de amizade ou um contato novo, e vermelha quando alguém desfez a amizade, desistiu do pedido ou recusou o seu. O número continua contando tudo até você abrir.", "Requests: the button's dot now changes color based on the latest thing you haven't seen. Green for a friend request or a new contact, and red when someone unfriended you, gave up on their request or declined yours. The number still counts everything until you open it."],
@@ -6885,16 +6886,102 @@ function VoiceDetail({ v, live, vipId }) {
       h("span", { className: "dmtt-muted" }, L(`${fmtDur(end - v.joinedAt)} no total`, `${fmtDur(end - v.joinedAt)} total`)),
       h("button", { className: "dmtt-link", onClick: () => jumpTo(v.guildId, v.channelId) }, L("Abrir canal", "Open channel"))));
 }
+const CC_PHONE = "M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1.9.4 1.8.7 2.7a2 2 0 0 1-.5 2.1L8.1 9.8a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.7.7a2 2 0 0 1 1.8 2z";
+const CC_USERS = "M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM23 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75";
+const CC_USER = "M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8z";
+const CC_CHAT = "M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z";
+const CC_VOLUME = "M11 5L6 9H2v6h4l5 4V5zM15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14";
+function callKind(v) {
+  if (v.guildId) return "guild";
+  const ch = ChannelStore?.getChannel?.(v.channelId);
+  if (ch ? ch.type === 3 : !!v.channelName) return "group";
+  return "dm";
+}
+function flagSpans(v, end) {
+  const out = {};
+  const evs = (v.events || []).slice().sort((a, b) => a.at - b.at);
+  for (const f of ["muted", "deafened", "streamed", "video"]) {
+    let on = !!v.initial?.[f], since = v.joinedAt, total = 0;
+    for (const e of evs) {
+      if (e.flag !== f) continue;
+      if (e.on && !on) { on = true; since = e.at; }
+      else if (!e.on && on) { on = false; total += e.at - since; }
+    }
+    if (on) total += end - since;
+    out[f] = { total, on, since: on ? since : null };
+  }
+  return out;
+}
+function CallChips({ v, live, end }) {
+  const sp = flagSpans(v, end);
+  const now = live ? (v.now || {}) : {};
+  const chips = [];
+  if (live) {
+    if (now.deafened) chips.push(["deafened", end - (sp.deafened.since || v.joinedAt)]);
+    else if (now.muted) chips.push(["muted", end - (sp.muted.since || v.joinedAt)]);
+    if (now.streamed) chips.push(["streamed", end - (sp.streamed.since || v.joinedAt)]);
+    if (now.video) chips.push(["video", end - (sp.video.since || v.joinedAt)]);
+  } else {
+    if (sp.video.total > 0 || v.video) chips.push(["video", sp.video.total]);
+    if (sp.streamed.total > 0 || v.streamed) chips.push(["streamed", sp.streamed.total]);
+  }
+  if (!chips.length) return null;
+  const tip = (f, ms) => live ? `${FLAG_TITLE[f]} ${L("há", "for")} ${fmtDur(ms)}` : (f === "video" ? L(`Ligou a câmera por ${fmtDur(ms)} nessa call`, `Had the camera on for ${fmtDur(ms)} in this call`) : L(`Transmitiu a tela por ${fmtDur(ms)} nessa call`, `Shared the screen for ${fmtDur(ms)} in this call`));
+  return h("span", { className: "dmtt-cc-acts" }, chips.map(([f, ms]) => h("span", { key: f, className: `dmtt-cc-chip ${live ? `is-${f}` : "is-past"}`, title: tip(f, ms) },
+    h(SIcon, { d: FLAG_ICON[f], size: 13 }),
+    !live ? h("span", { className: "dmtt-cc-check" }, h(SIcon, { d: "M20 6L9 17l-5-5", size: 10, sw: 3 })) : null,
+    h("span", { className: "dmtt-num" }, fmtDur(Math.max(ms, 60000))))));
+}
+function CallPlace({ v, live, meIn }) {
+  const kind = callKind(v);
+  const g = v.guildId ? safe(() => GuildStore?.getGuild?.(v.guildId)) : null;
+  const you = meIn ? h("span", { className: "dmtt-cc-you" }, L("com você", "with you")) : null;
+  if (kind === "guild") {
+    const gname = g?.name || v.guildName || L("Servidor", "Server");
+    return h(React.Fragment, null,
+      h("span", { className: "dmtt-cc-line", title: gname }, h("span", { className: "dmtt-cc-ico" }, h(GuildIcon, { g: g || { id: v.guildId, name: gname }, size: 16 })), h("span", { className: "dmtt-cc-txt is-strong" }, gname)),
+      h("span", { className: "dmtt-cc-line", title: v.channelName || "" }, h("span", { className: "dmtt-cc-ico" }, h(SIcon, { d: CC_VOLUME, size: 14 })), h("span", { className: "dmtt-cc-txt" }, v.channelName || L("canal de voz", "voice channel")), you));
+  }
+  const group = kind === "group";
+  const ch = ChannelStore?.getChannel?.(v.channelId);
+  const gname = group ? (v.channelName || channelLabel(ch) || L("Grupo", "Group")) : null;
+  return h(React.Fragment, null,
+    h("span", { className: "dmtt-cc-line" }, h("span", { className: "dmtt-cc-ico is-dm" }, h(SIcon, { d: group ? CC_USERS : CC_PHONE, size: 14 })), h("span", { className: "dmtt-cc-txt is-dm" }, group ? L("Call em grupo", "Group call") : L("Call no privado", "DM call"))),
+    h("span", { className: "dmtt-cc-line", title: gname || "" }, h("span", { className: "dmtt-cc-ico" }, h(SIcon, { d: group ? CC_CHAT : CC_USER, size: 14 })),
+      h("span", { className: "dmtt-cc-txt" }, group ? gname : meIn ? L("só vocês dois", "just the two of you") : L("você não entrou", "you didn't join")), you));
+}
+function CallPeople({ v, live, peers }) {
+  const me = myId();
+  const others = peers.filter((p) => p.id !== me);
+  const meIn = others.length !== peers.length;
+  const label = live
+    ? (peers.length ? h("span", { className: "dmtt-cc-count is-live" }, h("span", { className: "dmtt-cc-ld" }), L(`${peers.length + 1} na call`, `${peers.length + 1} in the call`)) : h("span", { className: "dmtt-cc-count" }, h("span", { className: "dmtt-cc-ld is-off" }), L("sozinho", "alone")))
+    : h("span", { className: "dmtt-cc-count" }, others.length ? L(`esteve com ${others.length}`, `was with ${others.length}`) : meIn ? L("só com você", "just with you") : L("ficou sozinho", "was alone"));
+  return h("span", { className: `dmtt-cc-side ${live ? "" : "is-past"}` }, label, h(PeerStack, { peers }));
+}
+function CallCard({ v, live, title, onToggle, avatarId }) {
+  const end = live ? Date.now() : v.leftAt;
+  const me = myId();
+  const peers = live
+    ? [...new Set([...v.peers, ...usersInChannel(v.channelId)])].filter((pid) => pid !== v.userId).map((pid) => ({ id: pid, name: nameOf(pid) }))
+    : (v.peers || []);
+  const meIn = peers.some((p) => p.id === me);
+  const time = live ? L(`${fmtHM(v.joinedAt)} · há ${fmtDur(end - v.joinedAt)}`, `${fmtHM(v.joinedAt)} · ${fmtDur(end - v.joinedAt)} ago`) : `${fmtHM(v.joinedAt)} – ${fmtHM(v.leftAt)} · ${v.already ? "≥ " : ""}${fmtDur(end - v.joinedAt)}`;
+  return h("div", { className: "dmtt-row dmtt-cc", style: { cursor: "pointer" }, onClick: onToggle },
+    live ? h("span", { className: "dmtt-live-dot" }) : h("span", { className: "dmtt-tl-dot dmtt-dot-offline" }),
+    avatarId ? h(Avatar, { userId: avatarId, size: 36 }) : null,
+    h("span", { className: "dmtt-cc-main" },
+      h("span", { className: "dmtt-cc-top" }, h("span", { className: "dmtt-cc-title" }, title), h("span", { className: "dmtt-cc-time dmtt-num" }, time)),
+      h(CallPlace, { v, live, meIn }),
+      h(CallChips, { v, live, end }),
+      v.cut ? h("span", { className: "dmtt-cc-note" }, L("até o Discord fechar", "until Discord closed")) : null),
+    h(CallPeople, { v, live, peers }),
+    h("span", { className: "dmtt-chev dmtt-chev-rot" }, h(Icon, { d: ICON_CHEVRON, size: 14 })));
+}
 function VoiceSessionRow({ v, vipId }) {
   const [open, setOpen] = React.useState(false);
   return h("div", { className: `dmtt-cell ${open ? "is-open" : ""}` },
-    h("div", { className: "dmtt-row", style: { cursor: "pointer" }, onClick: () => setOpen(!open) },
-      h("span", { className: "dmtt-tl-dot dmtt-dot-online" }),
-      h("span", { className: "dmtt-row-main" },
-        h("span", { className: "dmtt-row-title dmtt-num" }, `${fmtHM(v.joinedAt)} – ${fmtHM(v.leftAt)}`),
-        h("span", { className: "dmtt-row-sub" }, joinNodes([`${v.already ? "≥ " : ""}${fmtDur(v.leftAt - v.joinedAt)}`, placeLabel(v), v.peers?.length ? withN(v.peers.length) : alone(), h(VoiceFlags, { v }), v.cut ? L("até o Discord fechar", "until Discord closed") : null]))),
-      h(PeerStack, { peers: v.peers }),
-      h("span", { className: "dmtt-chev dmtt-chev-rot" }, h(Icon, { d: ICON_CHEVRON, size: 14 }))),
+    h(CallCard, { v, live: false, title: L("Call", "Call"), onToggle: () => setOpen(!open) }),
     open ? h(VoiceDetail, { v, vipId }) : null);
 }
 function VoiceFeed() {
@@ -6909,16 +6996,8 @@ function VoiceFeedRow({ v, live }) {
   const [open, setOpen] = React.useState(false);
   const list = getVipList();
   const end = live ? Date.now() : v.leftAt;
-  const livePeers = live ? [...new Set([...v.peers, ...usersInChannel(v.channelId)])].filter((pid) => pid !== v.userId).map((pid) => ({ id: pid, name: nameOf(pid) })) : (v.peers || []);
   return h("div", { className: `dmtt-cell ${open ? "is-open" : ""}` },
-    h("div", { className: "dmtt-row", style: { cursor: "pointer" }, onClick: () => setOpen(!open) },
-      live ? h("span", { className: "dmtt-live-dot" }) : h("span", { className: "dmtt-tl-dot dmtt-dot-online" }),
-      h(Avatar, { userId: v.userId, size: 32 }),
-      h("span", { className: "dmtt-row-main" },
-        h("span", { className: "dmtt-row-title" }, nameOf(v.userId, list[v.userId] || {}), live ? h("span", { className: "dmtt-live-inline", style: { marginLeft: 6 } }, L("em call agora", "in a call now")) : null),
-        h("span", { className: "dmtt-row-sub" }, joinNodes([h("span", { className: "dmtt-num" }, live ? fmtHM(v.joinedAt) : `${fmtHM(v.joinedAt)} – ${fmtHM(v.leftAt)}`), `${(v.already || live) ? "≥ " : ""}${fmtDur(end - v.joinedAt)}`, placeLabel(v), livePeers.length ? withN(livePeers.length) : alone(), v.cut ? L("até o Discord fechar", "until Discord closed") : null]))),
-      h(PeerStack, { peers: livePeers }),
-      h("span", { className: "dmtt-chev dmtt-chev-rot" }, h(Icon, { d: ICON_CHEVRON, size: 14 }))),
+    h(CallCard, { v, live, title: nameOf(v.userId, list[v.userId] || {}), avatarId: v.userId, onToggle: () => setOpen(!open) }),
     open ? h(VoiceDetail, { v, live, vipId: v.userId }) : null);
 }
 function VoiceList({ id, sessions: list }) {
@@ -6931,13 +7010,7 @@ function VoiceList({ id, sessions: list }) {
   const total = mine.reduce((n, v) => n + (v.leftAt - v.joinedAt), 0);
   return h(React.Fragment, null,
     live ? h(Group, { header: L("Agora", "Now") }, h("div", { className: `dmtt-cell is-live ${liveOpen ? "is-open" : ""}` },
-      h("div", { className: "dmtt-row", style: { cursor: "pointer" }, onClick: () => setLiveOpen(!liveOpen) },
-        h("span", { className: "dmtt-live-dot" }),
-        h("span", { className: "dmtt-row-main" },
-          h("span", { className: "dmtt-row-title" }, L(`Em call · ${placeLabel(live)}`, `In a call · ${placeLabel(live)}`)),
-          h("span", { className: "dmtt-row-sub" }, joinNodes([`${live.already ? "≥ " : ""}${fmtDur(Date.now() - live.joinedAt)}`, livePeers.length ? withN(livePeers.length) : alone(), h(VoiceFlags, { v: live, live: true })]))),
-        h(PeerStack, { peers: livePeers }),
-        h("span", { className: "dmtt-chev dmtt-chev-rot" }, h(Icon, { d: ICON_CHEVRON, size: 14 }))),
+      h(CallCard, { v: live, live: true, title: L("Em call agora", "In a call now"), onToggle: () => setLiveOpen(!liveOpen) }),
       liveOpen ? h(VoiceDetail, { v: live, live: true, vipId: id }) : null)) : null,
     h(Companions, { id }),
     mine.length ? h("div", { className: "dmtt-sec-f dmtt-sec-f-top" }, L(`${mine.length} ${plural(mine.length, "call", "calls")} · ${fmtDur(total)} no total · toque numa call pra ver quem estava`, `${mine.length} ${plural(mine.length, "call", "calls")} · ${fmtDur(total)} total · tap a call to see who was there`)) : null,
@@ -8132,6 +8205,33 @@ button.dmtt-row:active { background: var(--background-modifier-active, rgba(255,
 .dmtt-used-ico { display: inline-flex; color: var(--c-muted); }
 .dmtt-used-ico.dmtt-flag-streamed { color: #9b84ee; }
 .dmtt-used-ico.dmtt-flag-video { color: #3ba55c; }
+.dmtt-cc { align-items: center; gap: 10px; }
+.dmtt-cc-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.dmtt-cc-top { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.dmtt-cc-title { flex: 1 1 auto; font-weight: 600; font-size: 14px; color: var(--c-text, var(--header-primary)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.dmtt-cc-time { margin-left: auto; font-size: 11.5px; color: var(--c-muted); white-space: nowrap; flex: none; }
+.dmtt-cc-line { display: flex; align-items: center; gap: 6px; min-width: 0; min-height: 18px; }
+.dmtt-cc-ico { width: 16px; height: 16px; flex: none; display: inline-flex; align-items: center; justify-content: center; color: var(--c-muted); }
+.dmtt-cc-ico .dmtt-gf-ico { border-radius: 5px; font-size: 7px; background: #5865f2; color: #fff; display: inline-flex; align-items: center; justify-content: center; overflow: hidden; }
+.dmtt-cc-ico.is-dm { color: #a5b0ff; }
+.dmtt-cc-txt { font-size: 12.5px; color: var(--c-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.dmtt-cc-txt.is-strong { color: var(--c-text, var(--text-normal)); }
+.dmtt-cc-txt.is-dm { color: #a5b0ff; }
+.dmtt-cc-you { flex: none; display: inline-flex; align-items: center; padding: 0 6px; border-radius: 4px; background: rgba(88,101,242,.22); color: #a5b0ff; font-size: 10.5px; line-height: 16px; margin-left: 2px; white-space: nowrap; }
+.dmtt-cc-acts { display: flex; gap: 6px; margin-top: 4px; flex-wrap: wrap; }
+.dmtt-cc-chip { display: inline-flex; align-items: center; gap: 4px; padding: 1px 8px 1px 6px; border-radius: 99px; font-size: 11px; line-height: 18px; white-space: nowrap; }
+.dmtt-cc-chip.is-muted, .dmtt-cc-chip.is-deafened { background: rgba(242,63,66,.16); color: #f57476; }
+.dmtt-cc-chip.is-streamed { background: rgba(155,132,238,.18); color: #b3a2f5; }
+.dmtt-cc-chip.is-video { background: rgba(59,165,92,.18); color: #5ccc7f; }
+.dmtt-cc-chip.is-past { background: var(--background-modifier-accent, rgba(255,255,255,.06)); color: var(--c-muted); }
+.dmtt-cc-check { display: inline-flex; margin-left: -3px; }
+.dmtt-cc-note { font-size: 11px; color: var(--c-muted); }
+.dmtt-cc-side { display: flex; flex-direction: column; align-items: flex-end; justify-content: center; gap: 6px; padding-left: 12px; border-left: 1px solid var(--background-modifier-accent, rgba(255,255,255,.08)); align-self: stretch; flex: none; }
+.dmtt-cc-side.is-past .dmtt-peers { opacity: .75; }
+.dmtt-cc-count { display: inline-flex; align-items: center; gap: 4px; font-size: 10.5px; color: var(--c-muted); white-space: nowrap; }
+.dmtt-cc-count.is-live { color: var(--c-green); font-weight: 600; }
+.dmtt-cc-ld { width: 6px; height: 6px; border-radius: 50%; background: var(--c-green); }
+.dmtt-cc-ld.is-off { background: var(--c-muted); }
 .dmtt-vpeer-sep { margin: 10px 0 4px; padding-top: 8px; border-top: 1px solid var(--background-modifier-accent, rgba(255,255,255,.08)); font-size: 12px; font-weight: 600; color: var(--c-muted); }
 .dmtt-devchange { display: inline-flex; align-items: center; gap: 5px; }
 .dmtt-devchange-arrow { color: var(--c-muted); }
