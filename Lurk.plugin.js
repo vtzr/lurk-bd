@@ -1268,16 +1268,24 @@ function MediaViewer() {
   const it = viewer.item;
   const local = useLocalUrl(it?.kind !== "file" ? it?.full : null);
   const mediaRef = React.useRef(null);
+  const fsRef = React.useRef(null);
+  const [fs, setFs] = React.useState(false);
+  React.useEffect(() => {
+    const on = () => setFs(!!document.fullscreenElement && document.fullscreenElement === fsRef.current);
+    document.addEventListener("fullscreenchange", on);
+    return () => document.removeEventListener("fullscreenchange", on);
+  }, []);
   React.useEffect(() => {
     if (!it) return undefined;
-    const onKey = (e) => { if (e.key === "Escape") { e.stopPropagation(); e.preventDefault(); closeViewer(); } };
+    const onKey = (e) => { if (e.key === "Escape") { e.stopPropagation(); e.preventDefault(); if (document.fullscreenElement) safe(() => document.exitFullscreen?.()); else closeViewer(); } };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
   }, [it]);
   React.useEffect(() => () => closeViewer(), []);
   if (!it) return null;
   const src = local || (!it.full || local === false ? it.url || it.a?.proxy || it.a?.url : null);
-  const full = () => safe(() => mediaRef.current?.requestFullscreen?.());
+  const full = () => safe(() => fsRef.current?.requestFullscreen?.());
+  const exitFull = (e) => { e?.stopPropagation?.(); safe(() => document.exitFullscreen?.()); };
   const box = h("div", { className: "dmtt-viewer", onClick: (e) => { if (e.target === e.currentTarget) closeViewer(); } },
     h("div", { className: "dmtt-viewer-bar" },
       h("span", { className: "dmtt-viewer-name" }, it.name),
@@ -1286,8 +1294,10 @@ function MediaViewer() {
       h("button", { className: "dmtt-viewer-btn", onClick: closeViewer, "aria-label": L("Fechar", "Close") }, h(SIcon, { d: "M6 6l12 12M18 6L6 18", size: 16 }))),
     h("div", { className: "dmtt-viewer-stage", onClick: (e) => { if (e.target === e.currentTarget) closeViewer(); } },
       !src ? h("div", { className: "dmtt-viewer-wait" }, it.full ? L("Carregando…", "Loading…") : L("Este arquivo não foi salvo a tempo e o Discord já removeu o original.", "This file wasn't saved in time and Discord already removed the original."))
-        : it.kind === "video" ? h("video", { ref: mediaRef, src, controls: true, autoPlay: true, playsInline: true })
-        : h("img", { ref: mediaRef, src, alt: "" })));
+        : h("div", { ref: fsRef, className: `dmtt-viewer-fs ${fs ? "is-fs" : ""}`, onClick: (e) => { if (fs && e.target === e.currentTarget) exitFull(e); } },
+            it.kind === "video" ? h("video", { ref: mediaRef, src, controls: true, autoPlay: true, playsInline: true })
+              : h("img", { ref: mediaRef, src, alt: "", onClick: () => (fs ? null : full()), style: { cursor: fs ? "default" : "zoom-in" } }),
+            fs ? h("button", { className: "dmtt-viewer-fsclose", onClick: exitFull, "aria-label": L("Fechar tela cheia", "Exit full screen"), title: L("Fechar tela cheia", "Exit full screen") }, h(SIcon, { d: "M6 6l12 12M18 6L6 18", size: 22 })) : null)));
   return box;
 }
 
@@ -8834,6 +8844,11 @@ button.dmtt-fr > .dmtt-chev { align-self: center; }
 .dmtt-viewer-btn:hover { background: rgba(255,255,255,.12); }
 .dmtt-viewer-stage { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; padding: 0 12px 12px; }
 .dmtt-viewer-stage img, .dmtt-viewer-stage video { max-width: 100%; max-height: 100%; border-radius: 8px; background: #000; }
+.dmtt-viewer-fs { position: relative; display: flex; align-items: center; justify-content: center; max-width: 100%; max-height: 100%; min-height: 0; }
+.dmtt-viewer-fs.is-fs { width: 100vw; height: 100vh; max-width: none; max-height: none; background: #000; }
+.dmtt-viewer-fs.is-fs img, .dmtt-viewer-fs.is-fs video { width: 100vw; height: 100vh; max-width: none; max-height: none; object-fit: contain; border-radius: 0; background: #000; }
+.dmtt-viewer-fsclose { position: absolute; top: 18px; right: 18px; width: 44px; height: 44px; display: flex; align-items: center; justify-content: center; border: 0; border-radius: 50%; background: rgba(0,0,0,.35); color: rgba(255,255,255,.85); cursor: pointer; backdrop-filter: blur(6px); transition: background .15s, color .15s; }
+.dmtt-viewer-fsclose:hover { background: rgba(0,0,0,.6); color: #fff; }
 .dmtt-viewer-wait { color: rgba(255,255,255,.7); font-size: 13px; }
 .dmtt-pc-banner { width: 120px; height: 42px; border-radius: 8px; object-fit: cover; }
 .dmtt-pc-none { font-size: 12px; color: var(--text-muted); }
