@@ -6271,45 +6271,116 @@ function onlineMs(id, events, from) {
   return total;
 }
 
+const ICON_EYE = "M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z";
+const SS_COLOR = { online: "#23a55a", idle: "#f0b232", dnd: "#f23f42", offline: "#80848e", streaming: "#9b84ee" };
+const devKeyOf = (list) => [...new Set(list || [])].sort().join(",");
+function buildStatusSessions(events) {
+  const byUser = new Map();
+  for (const e of events) (byUser.get(e.userId) || byUser.set(e.userId, []).get(e.userId)).push(e);
+  const out = [];
+  for (const [userId, list] of byUser) {
+    const asc = list.slice().sort((a, b) => a.at - b.at);
+    let cur = null;
+    const loose = [];
+    for (const e of asc) {
+      if (e.type === "invisible") { (cur ? (cur.invis ||= []) : loose).push(e); continue; }
+      if (e.type !== "presence") continue;
+      if (e.to !== "offline") {
+        if (!cur) cur = { userId, start: e.at, startStatus: e.to, end: null, events: [], plat: [], invis: null };
+        cur.events.push(e);
+        const devs = (e.devices || []).filter(Boolean);
+        if (devs.length && devKeyOf(devs) !== devKeyOf(cur.plat[cur.plat.length - 1]?.devices)) cur.plat.push({ at: e.at, devices: devs });
+        for (const c of e.devChanges || []) if (devKeyOf(c.devices) !== devKeyOf(cur.plat[cur.plat.length - 1]?.devices)) cur.plat.push({ at: c.at, devices: c.devices || [] });
+      } else if (cur) {
+        cur.end = e.at;
+        cur.events.push(e);
+        out.push(cur);
+        cur = null;
+      }
+    }
+    if (cur) {
+      const st = rawPresence(userId)?.status;
+      cur.live = !!st && st !== "offline";
+      cur.status = cur.live ? st : null;
+      out.push(cur);
+    }
+    for (const e of loose) out.push({ userId, start: e.at, invisOnly: e });
+  }
+  return out.sort((a, b) => b.start - a.start);
+}
+function PlatformChips({ plat, live }) {
+  if (!plat.length) return null;
+  const chip = (p, i, cur) => h("span", { key: `${p.at}-${i}`, className: `dmtt-ss-pc ${cur ? "is-cur" : ""}`, title: `${fmtDevices(p.devices)} ${L("desde", "since")} ${fmtHM(p.at)}` },
+    p.devices.filter((d) => DEVICE_ICON[d]).map((d) => h(SIcon, { key: d, d: DEVICE_ICON[d], size: 12 })),
+    plat.length === 1 ? h("span", null, fmtDevices(p.devices)) : h("span", { className: "dmtt-ss-h dmtt-num" }, fmtHM(p.at)));
+  const sepOf = (a, b) => (b.devices.every((d) => !a.devices.includes(d)) ? "›" : b.devices.length > a.devices.length ? "+" : "›");
+  const last = plat.length - 1;
+  const items = [];
+  if (plat.length > 3) {
+    items.push(chip(plat[0], 0, false), h("span", { key: "s1", className: "dmtt-ss-sep" }, "›"), h("span", { key: "more", className: "dmtt-ss-more", title: plat.slice(1, last).map((p) => `${fmtHM(p.at)} ${fmtDevices(p.devices)}`).join("\n") }, `+${plat.length - 2}`), h("span", { key: "s2", className: "dmtt-ss-sep" }, "›"), chip(plat[last], last, live));
+  } else {
+    plat.forEach((p, i) => { if (i) items.push(h("span", { key: `sep${i}`, className: "dmtt-ss-sep" }, sepOf(plat[i - 1], p))); items.push(chip(p, i, live && i === last)); });
+  }
+  return items;
+}
+function StatusSessionRow({ ss, name }) {
+  const [open, setOpen] = React.useState(false);
+  const nav = useNav();
+  if (ss.invisOnly) {
+    return h("button", { className: "dmtt-row dmtt-ss", onClick: () => nav.push({ type: "vipPerson", userId: ss.userId }) },
+      h("span", { className: "dmtt-ss-av" }, h(Avatar, { userId: ss.userId, size: 32 })),
+      h("span", { className: "dmtt-ss-main" },
+        h("span", { className: "dmtt-ss-l1" }, h("b", null, name), h("span", { className: "dmtt-num" }, fmtHM(ss.start))),
+        h("span", { className: "dmtt-ss-l2" }, h("span", { className: "dmtt-ss-tag" }, h(SIcon, { d: ICON_EYE, size: 11 }), L("visto invisível", "seen invisible")), h("span", { className: "dmtt-ss-dim" }, invisViaText(ss.invisOnly, false)))),
+      h("span", { className: "dmtt-ss-dur" }));
+  }
+  const end = ss.live ? Date.now() : ss.end;
+  const dur = end ? end - ss.start : null;
+  const badge = ss.live ? (SS_COLOR[ss.status] || SS_COLOR.online) : SS_COLOR.offline;
+  return h("div", { className: `dmtt-cell ${open ? "is-open" : ""}` },
+    h("button", { className: "dmtt-row dmtt-ss", onClick: () => setOpen(!open) },
+      h("span", { className: "dmtt-ss-av" }, h(Avatar, { userId: ss.userId, size: 32 }), h("span", { className: "dmtt-ss-badge", style: { background: badge } })),
+      h("span", { className: "dmtt-ss-main" },
+        h("span", { className: "dmtt-ss-l1" },
+          h("b", null, name),
+          h("span", { className: "dmtt-ss-k", style: { background: SS_COLOR[ss.startStatus] || SS_COLOR.online } }),
+          h("span", { className: "dmtt-num" }, fmtHM(ss.start)),
+          h("span", { className: "dmtt-ss-arrow" }, "→"),
+          ss.live ? h("span", { className: "dmtt-ss-now" }, L("agora", "now"))
+            : ss.end ? h(React.Fragment, null, h("span", { className: "dmtt-ss-k", style: { background: SS_COLOR.offline } }), h("span", { className: "dmtt-num" }, fmtHM(ss.end)))
+            : h("span", { className: "dmtt-ss-dim" }, "?")),
+        h("span", { className: "dmtt-ss-l2" },
+          h(PlatformChips, { plat: ss.plat, live: ss.live }),
+          ss.invis?.length ? h("span", { className: "dmtt-ss-tag" }, h(SIcon, { d: ICON_EYE, size: 11 }), ss.invis.length > 1 ? L(`invisível ${ss.invis.length}x`, `invisible ${ss.invis.length}x`) : L("invisível", "invisible")) : null)),
+      h("span", { className: `dmtt-ss-dur ${ss.live ? "is-live" : ""}` },
+        h("span", { className: "dmtt-ss-v dmtt-num" }, dur != null ? fmtDur(dur) : "?"),
+        h("span", { className: "dmtt-ss-c" }, L("online", "online")))),
+    open ? h("div", { className: "dmtt-ss-detail" },
+      [...ss.events.map((e) => ({ at: e.at, text: PRESENCE_VERB[e.to] || e.to, color: SS_COLOR[e.to], devs: e.to !== "offline" ? e.devices : null })),
+        ...ss.plat.slice(1).map((p) => ({ at: p.at, text: L(`Passou a usar ${fmtDevices(p.devices)}`, `Now on ${fmtDevices(p.devices)}`), devs: p.devices, color: "#a5b0ff" })),
+        ...(ss.invis || []).map((e) => ({ at: e.at, text: L("Visto invisível", "Seen invisible"), color: "#949ba4" }))]
+        .sort((a, b) => a.at - b.at)
+        .map((x, i) => h("div", { key: i, className: "dmtt-ss-ev" }, h("span", { className: "dmtt-num dmtt-ss-dim" }, fmtHM(x.at)), h("span", { className: "dmtt-ss-k", style: { background: x.color } }), h("span", null, x.text), x.devs?.length ? h(Devices, { devices: x.devs, size: 12 }) : null)),
+      h("button", { className: "dmtt-link", onClick: () => nav.push({ type: "vipPerson", userId: ss.userId }) }, L("Abrir perfil no Lurk", "Open in Lurk"))) : null);
+}
 function StatusFeed() {
   useBus(vipBus);
   useTicker(60000);
-  const nav = useNav();
   const list = getVipList();
   const ids = Object.keys(list);
   const [who, setWho] = useNavState("statusWho", "all");
   const [limit, setLimit] = React.useState(60);
   const events = loadVip().events.filter((e) => ids.includes(e.userId) && (e.type === "presence" || e.type === "invisible") && (who === "all" || e.userId === who));
-  const byUser = new Map();
-  for (const e of loadVip().events) if (e.type === "presence") { (byUser.get(e.userId) || byUser.set(e.userId, []).get(e.userId)).push(e); }
-  const durationOf = (e) => {
-    if (e.type !== "presence") return null;
-    const arr = byUser.get(e.userId) || [];
-    const i = arr.indexOf(e);
-    const newer = i > 0 ? arr[i - 1] : null;
-    return newer ? L(`por ${fmtDur(newer.at - e.at)}`, `for ${fmtDur(newer.at - e.at)}`) : L(`há ${fmtDur(Date.now() - e.at)}`, `${fmtDur(Date.now() - e.at)} ago`);
-  };
+  const sessions = buildStatusSessions(events);
   const filter = ids.length <= 4
     ? h(Chips, { label: L("Pessoa", "Person"), value: who, onChange: setWho, options: [["all", L("Todos", "Everyone")], ...ids.map((id) => [id, nameOf(id, list[id])])] })
     : h("div", { className: "dmtt-row2" }, h("select", { className: "dmtt-select dmtt-select-wide", value: who, onChange: (e) => setWho(e.target.value) },
         h("option", { value: "all" }, L("Todos os VIPs", "All VIPs")), ids.map((id) => h("option", { key: id, value: id }, nameOf(id, list[id])))));
   return h(React.Fragment, null,
     filter,
-    events.length ? h(DayList, { items: events.slice(0, limit), getTime: (e) => e.at, render: (e, i) => {
-      const name = nameOf(e.userId, list[e.userId] || {});
-      const text = (e.type === "invisible" ? L("visto invisível", "seen while invisible") : (PRESENCE_VERB[e.to] || e.to)).replace(/^./, (c) => c.toLowerCase());
-      const meta = e.type === "invisible"
-        ? invisViaText(e, false)
-        : joinNodes([durationOf(e), e.to !== "offline" ? h(DeviceTrail, { e }) : null]);
-      return h(Flash, { key: `${e.userId}-${e.at}-${i}`, isNew: e.at > seenSnap("vipHist:status") }, h("button", { className: "dmtt-row", onClick: () => nav.push({ type: "vipPerson", userId: e.userId }) },
-        h("span", { className: `dmtt-tl-dot ${e.type === "invisible" ? "dmtt-dot-invisible" : `dmtt-dot-${e.to}`}` }),
-        h(Avatar, { userId: e.userId, size: 28 }),
-        h("span", { className: "dmtt-row-main" },
-          h("span", { className: "dmtt-row-title" }, h("span", { className: "dmtt-num dmtt-time-lead" }, fmtHM(e.at)), name, h("span", { className: "dmtt-card-action" }, ` ${text}`)),
-          h("span", { className: "dmtt-row-sub" }, meta)),
-        h("span", { className: "dmtt-chev" }, h(Icon, { d: ICON_CHEVRON, size: 14 }))));
-    } }) : h(Empty, { icon: "sparkle", title: L("Sem mudanças de status ainda", "No status changes yet") }, L("Aparecem aqui quando os VIPs ficarem online, ausentes ou offline. Pra quem não é seu amigo, o Discord só manda o status se vocês tiverem um servidor em comum.", "They show up here when VIPs go online, idle or offline. For non-friends, Discord only sends status if you share a server.")),
-    events.length > limit ? h("button", { className: "dmtt-more", onClick: () => setLimit(limit + 60) }, L("Mostrar mais", "Show more")) : null);
+    sessions.length ? h(DayList, { items: sessions.slice(0, limit), getTime: (x) => x.start, render: (x) => h(Flash, { key: `${x.userId}-${x.start}`, isNew: Math.max(x.start, x.end || 0) > seenSnap("vipHist:status") }, h(StatusSessionRow, { ss: x, name: nameOf(x.userId, list[x.userId] || {}) })) })
+      : h(Empty, { icon: "sparkle", title: L("Sem mudanças de status ainda", "No status changes yet") }, L("Aparecem aqui quando os VIPs ficarem online.", "Shows up when VIPs come online.")),
+    sessions.length > limit ? h("button", { className: "dmtt-more", onClick: () => setLimit(limit + 60) }, L("Mostrar mais", "Show more")) : null);
 }
 
 function VipPeopleList() {
@@ -8205,6 +8276,31 @@ button.dmtt-row:active { background: var(--background-modifier-active, rgba(255,
 .dmtt-used-ico { display: inline-flex; color: var(--c-muted); }
 .dmtt-used-ico.dmtt-flag-streamed { color: #9b84ee; }
 .dmtt-used-ico.dmtt-flag-video { color: #3ba55c; }
+.dmtt-ss { display: grid !important; grid-template-columns: 32px minmax(0,1fr) 64px; column-gap: 12px; align-items: center; text-align: left; width: 100%; }
+.dmtt-ss-av { position: relative; width: 32px; height: 32px; }
+.dmtt-ss-badge { position: absolute; right: -2px; bottom: -2px; width: 11px; height: 11px; border-radius: 50%; border: 2.5px solid var(--c-fill); }
+.dmtt-ss-main { min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.dmtt-ss-l1 { display: flex; align-items: center; gap: 6px; font-size: 13.5px; white-space: nowrap; overflow: hidden; min-width: 0; color: var(--c-text); }
+.dmtt-ss-l1 b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.dmtt-ss-k { display: inline-block; width: 8px; height: 8px; border-radius: 50%; flex: none; }
+.dmtt-ss-arrow { color: var(--c-muted); opacity: .7; }
+.dmtt-ss-now { color: var(--c-green); font-weight: 600; }
+.dmtt-ss-dim { color: var(--c-muted); }
+.dmtt-ss-l2 { display: flex; align-items: center; gap: 4px; row-gap: 4px; flex-wrap: wrap; min-width: 0; }
+.dmtt-ss-pc { display: inline-flex; align-items: center; gap: 4px; padding: 0 7px 0 5px; border-radius: 6px; background: var(--background-modifier-accent, rgba(255,255,255,.06)); font-size: 11.5px; line-height: 20px; color: var(--c-text); white-space: nowrap; }
+.dmtt-ss-pc svg { color: var(--c-muted); }
+.dmtt-ss-h { color: var(--c-muted); }
+.dmtt-ss-pc.is-cur { background: rgba(35,165,90,.16); color: #5ccc7f; }
+.dmtt-ss-pc.is-cur svg, .dmtt-ss-pc.is-cur .dmtt-ss-h { color: #5ccc7f; }
+.dmtt-ss-sep { font-size: 11px; color: var(--c-muted); opacity: .7; }
+.dmtt-ss-more { font-size: 11px; color: var(--c-muted); padding: 0 6px; border-radius: 6px; border: 1px dashed var(--background-modifier-accent, rgba(255,255,255,.15)); line-height: 18px; }
+.dmtt-ss-tag { display: inline-flex; align-items: center; gap: 3px; padding: 0 6px; border-radius: 99px; background: var(--background-modifier-accent, rgba(255,255,255,.06)); color: var(--c-muted); font-size: 10.5px; line-height: 18px; white-space: nowrap; }
+.dmtt-ss-dur { display: flex; flex-direction: column; align-items: flex-end; justify-content: center; padding-left: 10px; border-left: 1px solid var(--background-modifier-accent, rgba(255,255,255,.08)); align-self: stretch; }
+.dmtt-ss-v { font-size: 13.5px; font-weight: 600; color: var(--c-text); white-space: nowrap; }
+.dmtt-ss-c { font-size: 10.5px; color: var(--c-muted); }
+.dmtt-ss-dur.is-live .dmtt-ss-v, .dmtt-ss-dur.is-live .dmtt-ss-c { color: var(--c-green); }
+.dmtt-ss-detail { padding: 4px 12px 10px 56px; display: flex; flex-direction: column; gap: 4px; }
+.dmtt-ss-ev { display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--c-text); }
 .dmtt-cc { align-items: center; gap: 10px; }
 .dmtt-cc-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .dmtt-cc-top { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
