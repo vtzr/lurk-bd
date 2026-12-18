@@ -8305,7 +8305,7 @@ button.dmtt-row:active { background: var(--background-modifier-active, rgba(255,
 .dmtt-cl-pill { font-size: 11.5px; line-height: 20px; padding: 0 9px; border-radius: 99px; }
 .dmtt-cl .is-new { --cl: #5ccc7f; --cl-bg: rgba(35,165,90,.15); }
 .dmtt-cl .is-improved { --cl: #a5b0ff; --cl-bg: rgba(88,101,242,.18); }
-.dmtt-cl .is-fixed { --cl: #f4a3a3; --cl-bg: rgba(242,139,139,.15); }
+.dmtt-cl .is-fixed { --cl: #ff8a8a; --cl-bg: rgba(255,107,107,.17); }
 .dmtt-cl-pill { background: var(--cl-bg); color: var(--cl); }
 .dmtt-cl-sec { display: flex; flex-direction: column; padding-bottom: 4px; }
 .dmtt-cl-sh { display: flex; align-items: center; gap: 8px; font-size: 11px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--cl); padding: 10px 4px 6px; }
