@@ -53,201 +53,183 @@ const UPDATE_KEYS = [
 
 const CHANGELOG = [
   { version: "2.19.0", items: [
-    ["improved", "Lista VIP: os cards de call foram redesenhados. O servidor (com o ícone dele) e o nome da call ganharam uma linha cada, sem espremer nomes longos. Em calls no privado ou em grupo aparece \"Call no privado\" ou \"Call em grupo\", e uma etiqueta quando você estava junto. Na call ao vivo, etiquetas coloridas mostram se a pessoa está mutada, com áudio desativado, transmitindo ou com a câmera ligada, e há quanto tempo. No histórico, ficam em cinza só a câmera e a tela, com o tempo total. Do lado, quantas pessoas estão na call e quem são.", "VIP list: call cards were redesigned. The server (with its icon) and the call name each get their own line, so long names aren't squeezed. DM and group calls show \"DM call\" or \"Group call\", with a tag when you were there. In a live call, colored tags show whether they're muted, deafened, sharing their screen or on camera, and for how long. In history, only camera and screen stay, in gray, with the total time. On the side: how many people are in the call and who."],
-    ["improved", "Lista VIP: na call, quem continua lá fica em cima, na ordem de quem está há mais tempo. Quem saiu vai pra baixo, separado em \"Saíram da call\", com quem saiu por último primeiro.", "VIP list: in a call, people still there are on top, longest first. People who left move below, under \"Left the call\", most recent first."],
-    ["fixed", "Lista VIP: se o VIP estiver em call e você reiniciar ou fechar o Discord, a contagem não zera mais. O Lurk guarda quando ele entrou e a sessão da call, e ao abrir de novo confere se ele continua na mesma. Se continuar, segue contando desde a entrada. Se ele saiu enquanto o Discord estava fechado, a call antiga é fechada com o último horário em que o Lurk ainda viu ele lá.", "VIP list: if a VIP is in a call and you restart or close Discord, the timer no longer resets. Lurk saves when they joined and the call session, and when it opens again it checks whether they're still in the same one. If so, it keeps counting from when they joined. If they left while Discord was closed, the old call is closed at the last time Lurk still saw them there."],
-    ["improved", "Solicitações: a bolinha do botão agora muda de cor conforme a última novidade que você ainda não viu. Verde quando é um pedido de amizade ou um contato novo, e vermelha quando alguém desfez a amizade, desistiu do pedido ou recusou o seu. O número continua contando tudo até você abrir.", "Requests: the button's dot now changes color based on the latest thing you haven't seen. Green for a friend request or a new contact, and red when someone unfriended you, gave up on their request or declined yours. The number still counts everything until you open it."],
-    ["fixed", "Lista VIP: ao recarregar o Discord (Ctrl+R), o Lurk não registra mais mudanças falsas de nome, @ ou foto. O Discord mostra primeiro uma cópia antiga do perfil, e o Lurk anotava isso como mudança. Agora ele confirma o perfil atual direto com o Discord antes de registrar. As mudanças falsas que já tinham sido registradas foram removidas.", "VIP list: reloading Discord (Ctrl+R) no longer logs fake name, username or avatar changes. Discord shows an old copy of the profile first, and Lurk logged that as a change. Now it checks the current profile with Discord before logging anything. Fake changes already logged were removed."],
-    ["new", "Digitação relâmpago: quando alguém aparece digitando só por um instante e manda a mensagem bem depois, sem aparecer digitando de novo, o Lurk avisa. É o sinal de quem esconde a digitação e deixa escapar o primeiro aviso. Quem digita rápido e manda na hora não conta. Dá pra escolher como avisar em Configurações › Avisos.", "Flash typing: when someone shows up typing for just a moment and sends the message much later without showing as typing again, Lurk lets you know. That's the sign of someone hiding their typing whose first signal slipped through. Quick typing followed by an instant send doesn't count. Choose how you're alerted in Settings › Notifications."],
-    ["new", "Ligações: quando alguém te ligar, a foto da pessoa aparece no canto esquerdo, no mesmo lugar de quem está digitando, pulsando em verde com o ícone de telefone. Clicando, abre o chat da pessoa, sem entrar na ligação. Some sozinho quando a ligação para de tocar.", "Calls: when someone calls you, their picture shows up on the left, in the same spot as who's typing, pulsing green with a phone icon. Clicking it opens their chat without joining the call. It goes away on its own when the call stops ringing."],
-    ["improved", "Digitando: a barrinha ao lado da foto de quem está digitando agora é roxo-azulada, pra não confundir com a barrinha branca de mensagem não lida do Discord.", "Typing: the little bar next to the picture of who's typing is now blurple, so it doesn't look like Discord's white unread bar."],
-    ["new", "Alertas recentes: nova tela na página inicial do Lurk que mostra cada som e aviso que ele deu, com horário, pessoa e motivo (ex.: \"Fulano está online há 3 h hoje, bem mais que o normal\"). Assim, se tocar um som e você não vir nada, dá pra saber o que foi. Também mostra como avisou (som, aviso na tela ou notificação) e quando o alerta foi silenciado pelo modo foco, horário de silêncio ou modo discreto.", "Recent alerts: a new screen on Lurk's home that shows every sound and alert it gave, with the time, the person and the reason (e.g. \"Someone has been online for 3h today, far more than usual\"). So if a sound plays and you don't see anything, you can find out what it was. It also shows how it alerted (sound, on-screen alert or notification) and when an alert was muted by focus mode, quiet hours or discreet mode."],
+    ["new", "phone", "Ligações", "Quem te liga aparece no canto, piscando em verde.", "A foto fica no lugar de quem está digitando, com o ícone de telefone. Clicar abre o chat, sem entrar na ligação, e some quando para de tocar.", "Calls", "Whoever calls you shows up in the corner, flashing green.", "The photo sits where typing avatars go, with a phone icon. Clicking opens the chat without joining, and it goes away when the ringing stops."],
+    ["new", "bell", "Alertas recentes", "Cada som e aviso do Lurk, com o motivo.", "Nova tela no Início com horário, pessoa, motivo e como avisou. Mostra também quando o alerta foi silenciado.", "Recent alerts", "Every sound and alert from Lurk, with the reason.", "New screen on Home with time, person, reason and how it alerted. Also shows when an alert was muted."],
+    ["new", "bolt", "Digitação relâmpago", "Avisa quando alguém deixa escapar que está digitando.", "Quando a pessoa aparece digitando por um instante e só manda bem depois, é sinal de que esconde a digitação. Quem digita e manda na hora não conta. Ajuste em Configurações › Avisos.", "Flash typing", "Alerts when someone lets slip that they're typing.", "When someone shows typing for a moment and only sends much later, they're likely hiding it. Quick normal sends don't count. Set it in Settings › Alerts."],
+    ["improved", "status", "Status dos VIPs", "Entrada e saída num bloco só, com as trocas de plataforma.", "Cada vez que o VIP fica online vira um bloco com início, fim, tempo total e o horário de cada troca de aparelho. Tocar abre o passo a passo.", "VIP status", "Online and offline in one block, with platform switches.", "Each time a VIP comes online is one block with start, end, total time and when each device switch happened. Tap it for the step-by-step."],
+    ["improved", "headset", "Cards de call", "Servidor, call, ações e pessoas, cada um no seu lugar.", "Servidor e call ganharam uma linha cada. Etiquetas mostram mudo, tela e câmera, e do lado ficam quantas pessoas estão ou estiveram junto.", "Call cards", "Server, channel, actions and people, each in its place.", "Server and channel get a line each. Tags show mute, screen and camera, and the side shows how many people are or were there."],
+    ["improved", "group", "Quem está na call", "Presentes em cima, quem saiu embaixo.", "Quem continua na call fica no topo, por ordem de chegada. Quem saiu vai pra \"Saíram da call\".", "Who's in the call", "Present on top, those who left below.", "People still in the call stay on top, by arrival. Those who left go under \"Left the call\"."],
+    ["improved", "userPlus", "Solicitações", "Bolinha verde pra pedido, vermelha pra exclusão.", "A cor segue a última novidade que você não viu. O número continua contando tudo.", "Requests", "Green dot for a request, red for a removal.", "The color follows the latest unseen update. The count still includes everything."],
+    ["improved", "keyboard", "Digitando", "Barrinha roxo-azulada, diferente da de não lida.", "A barrinha ao lado da foto de quem digita não se confunde mais com a branca de mensagem não lida.", "Typing", "Blurple bar, unlike the unread one.", "The bar next to typing avatars no longer looks like the white unread bar."],
+    ["fixed", "clock", "Tempo em call", "Não zera mais ao reiniciar o Discord.", "O Lurk guarda a entrada na call e continua contando se o VIP ainda estiver lá. Se saiu com o Discord fechado, fecha no último horário visto.", "Call time", "No longer resets when Discord restarts.", "Lurk saves when the call started and keeps counting if the VIP is still there. If they left while Discord was closed, it ends at the last time seen."],
+    ["fixed", "person", "Perfil dos VIPs", "Sem trocas falsas de nome e foto depois do Ctrl+R.", "Agora o Lurk confirma o perfil atual antes de registrar uma mudança. As falsas que já existiam foram apagadas.", "VIP profile", "No more fake name or photo changes after Ctrl+R.", "Lurk now confirms the current profile before logging a change. Existing fake entries were removed."],
   ] },
   { version: "2.18.3", items: [
-    ["fixed", "Digitou e apagou: voltou a registrar quem digita numa conversa que não está aberta na sua lista de DMs, que o Discord tinha parado de repassar depois de uma atualização. A foto no canto também não some mais se der algum erro ao mostrar.", "Typed & quit: it logs people typing in a conversation that isn't open in your DM list again, which Discord had stopped passing along after an update. The picture on the left also no longer vanishes if something fails to show."],
+    ["fixed", "keyboard", "Digitou e apagou", "Voltou a pegar conversas fechadas.", "Quem digita numa conversa que não está na sua lista de DMs voltou a ser registrado. A foto no canto também não some mais por erro.", "Typed and deleted", "Works again in closed conversations.", "Typing in a conversation not on your DM list is logged again. The corner photo no longer disappears on errors."],
   ] },
   { version: "2.18.2", items: [
-    ["fixed", "Lista VIP: a troca de plataforma agora aparece no mesmo registro do status, em vez de virar um item separado. Ex.: \"Ativou não perturbar · há 1 h · celular → PC às 20:31\". Assim continua dando pra ver há quanto tempo a pessoa está online, e as trocas que já tinham sido registradas separadas foram juntadas.", "VIP list: a platform switch now shows in the same entry as the status instead of as a separate item. E.g. \"Turned on Do Not Disturb · 1 h ago · mobile → desktop at 20:31\". That way you can still see how long they've been online, and switches already logged separately were merged."],
-    ["fixed", "Lista VIP: se o VIP trocou de plataforma enquanto o Discord ou o Lurk estavam fechados ou atualizando, o Lurk agora percebe a diferença ao abrir e registra a troca.", "VIP list: if a VIP switched platform while Discord or Lurk was closed or updating, Lurk now notices the difference when it starts and logs the switch."],
+    ["fixed", "status", "Troca de plataforma", "Fica no mesmo registro do status.", "A troca não vira mais um item separado, e as antigas foram juntadas. Trocas feitas com o Discord fechado são percebidas ao abrir.", "Platform switch", "Stays in the same status entry.", "Switches are no longer separate items, and old ones were merged. Switches made while Discord was closed are caught on open."],
   ] },
   { version: "2.18.1", items: [
-    ["fixed", "Lista VIP: quando o VIP troca de plataforma sem mudar o status, como quem está no celular e liga o PC, o Lurk agora registra a troca no Status, no Dia e no histórico, mostrando de onde pra onde ele foi (ex.: \"Trocou do celular pro PC\" ou \"Entrou também pelo PC\"). Antes ficava aparecendo a plataforma antiga até o status mudar. Uma troca só conta depois de 1 minuto, pra não registrar piscadas.", "VIP list: when a VIP switches platform without changing status, like someone on mobile who turns on their PC, Lurk now logs the switch in Status, Day and history, showing where they went from and to (e.g. \"Switched from mobile to desktop\" or \"Also came on from desktop\"). Before, the old platform kept showing until their status changed. A switch only counts after 1 minute, so blips aren't logged."],
+    ["fixed", "status", "Troca de plataforma", "Registra quando o VIP muda de aparelho.", "Ex.: do celular pro PC, sem mudar o status. Só conta depois de 1 minuto, pra ignorar piscadas.", "Platform switch", "Logs when a VIP changes device.", "E.g. phone to PC without a status change. Only counts after 1 minute, to skip blips."],
   ] },
   { version: "2.18.0", items: [
-    ["new", "Amigos neste servidor › Conhecidos: além dos amigos, mostra as pessoas com quem você já teve contato e que estão no servidor (conversas no privado, grupos, solicitações de mensagem, calls, quem digitou e apagou, menções, reações e ex-amigos), com uma etiqueta colorida dizendo de onde você conhece cada uma. Quem você bloqueou também aparece, com a etiqueta Bloqueado. Dá pra filtrar a lista por etiqueta, marcando uma ou mais; sem nenhuma marcada, mostra todo mundo. A busca de conhecidos só acontece quando você toca em Procurar conhecidos. Pedidos de amizade pendentes ficam de fora.", "Friends in this server › People you know: besides friends, shows people you've been in touch with who are in the server (DMs, group chats, message requests, calls, typed & quit, mentions, reactions and former friends), with a colored tag saying where you know each one from. People you blocked show up too, tagged Blocked. You can filter the list by tag, checking one or more; with none checked, everyone shows. The search for people you know only runs when you tap Look for people you know. Pending friend requests are left out."],
-    ["new", "Conversas fechadas: o Lurk passa a lembrar de todo mundo que aparece nas suas conversas no privado, mesmo depois de você fechar, e dá pra importar as conversas antigas do pacote de dados do Discord (o Lurk lê só quem estava em cada conversa, nunca as mensagens).", "Closed conversations: Lurk now remembers everyone who shows up in your DMs, even after you close them, and you can import old conversations from the Discord data package (Lurk only reads who was in each conversation, never the messages)."],
-    ["new", "Amigos neste servidor: escolha um servidor seu (no Início ou com o botão direito no servidor) e veja todos os seus amigos que estão nele, mesmo em servidor grande. Mostra quem está online, o apelido no servidor e desde quando cada um está lá; tocar abre o perfil.", "Friends in this server: pick one of your servers (from Home or by right-clicking the server) and see every friend of yours who's in it, even in big servers. Shows who's online, their server nickname and since when each one has been there; tapping opens their profile."],
+    ["new", "group", "Amigos neste servidor", "Veja quais amigos estão num servidor.", "Escolha no Início ou com o botão direito no servidor. Mostra quem está online, apelido e desde quando está lá.", "Friends in this server", "See which friends are in a server.", "Pick it on Home or right-click a server. Shows who's online, nickname and since when."],
+    ["new", "search", "Conhecidos", "Quem você já teve contato no servidor, com etiqueta.", "Cada etiqueta diz de onde você conhece a pessoa, bloqueados inclusos. Dá pra filtrar por etiqueta, e a busca só roda quando você pede.", "Acquaintances", "People you've interacted with in a server, tagged.", "Each tag says where you know them from, blocked included. Filter by tag, and the search only runs when you ask."],
+    ["new", "archive", "Conversas fechadas", "O Lurk lembra de quem esteve nas suas DMs.", "Mesmo depois de fechar a conversa. Dá pra importar as antigas do pacote de dados do Discord, lendo só quem participava.", "Closed conversations", "Lurk remembers who was in your DMs.", "Even after you close them. Old ones can be imported from your Discord data package, reading only participants."],
   ] },
   { version: "2.17.2", items: [
-    ["fixed", "Histórico VIP › Perfil: o nome dos VIPs não aparece mais como trocado pra \"—\" e de volta, nem como \"definiu um nome\" quando a pessoa já tinha o mesmo nome. Às vezes o Discord entrega o perfil sem o nome por um tempo; agora isso é ignorado, e os registros falsos que já existiam são apagados ou juntados numa troca só.", "VIP history › Profile: VIP names no longer show as changed to \"—\" and back, or as \"set a name\" when the person already had that name. Discord sometimes delivers the profile without the name for a while; that's now ignored, and the existing false entries are removed or merged into a single change."],
+    ["fixed", "person", "Nome dos VIPs", "Sem trocas falsas pra \"—\".", "Perfis que chegam sem nome por um tempo são ignorados, e os registros falsos foram limpos.", "VIP names", "No more fake changes to \"—\".", "Profiles that briefly arrive without a name are ignored, and fake entries were cleaned up."],
   ] },
   { version: "2.17.1", items: [
-    ["fixed", "Status personalizado dos VIPs: o status sumir quando a pessoa fica ausente ou vai ficar offline não conta mais como \"removeu o status\". Agora só é registrado quando ela fica 10 minutos online ou em não perturbar sem status, e os registros falsos de remover e voltar o mesmo status são apagados do histórico.", "VIPs' custom status: the status vanishing when the person goes idle or is about to go offline no longer counts as \"cleared their status\". It's only logged after they stay online or on do not disturb for 10 minutes without a status, and the false clear-and-restore entries are removed from the history."],
+    ["fixed", "notes", "Status personalizado", "Ficar ausente não conta mais como remover.", "Só registra a remoção depois de 10 minutos online sem status. Os falsos foram apagados.", "Custom status", "Going idle no longer counts as removing it.", "Removal is only logged after 10 minutes online with no status. Fake entries were deleted."],
   ] },
   { version: "2.17.0", items: [
-    ["improved", "Calls dos VIPs em servidores que você não está olhando: o Lurk agora usa também o resumo que o Discord manda de tempos em tempos desses servidores, então percebe quando o VIP entra, sai ou troca de call, e quem entra e sai junto, sem você precisar abrir o servidor. Nesses casos a call mostra que as mudanças chegam com atraso.", "VIP calls in servers you aren't looking at: Lurk now also uses the summary Discord sends every so often for those servers, so it notices when the VIP joins, leaves or switches calls, and who joins and leaves with them, without you opening the server. In those cases the call shows that changes arrive with a delay."],
-    ["new", "Calls dos VIPs: quando o VIP sai da call, o Lurk continua acompanhando o canal por mais 3 minutos e registra quem saiu logo em seguida e quanto tempo depois. Quem ficou aparece como \"continuou depois que saiu\".", "VIP calls: when the VIP leaves a call, Lurk keeps watching the channel for 3 more minutes and logs who left right after and how long later. Anyone who stayed shows as \"stayed after they left\"."],
-    ["fixed", "Histórico VIP › Perfil: o status personalizado dos VIPs (o texto que a pessoa escreve no perfil) voltou a ser registrado. Aparece quando ela define, muda ou remove o status, com o emoji, inclusive emojis personalizados. Ficar offline, ou o status sumir por alguns instantes e voltar igual, não conta mais como mudança, e mudanças feitas com o seu Discord fechado aparecem quando você volta.", "VIP history › Profile: VIPs' custom status (the text people write on their profile) is logged again. It shows when they set, change or clear it, with the emoji, including custom emojis. Going offline, or the status vanishing for a moment and coming back the same, no longer counts as a change, and changes made while your Discord was closed show up when you're back."],
-    ["new", "Histórico VIP › Perfil: registra quando o VIP define, muda ou remove o status personalizado (aquele texto que a pessoa escreve), mostrando o antes e o depois.", "VIP history › Profile: logs when a VIP sets, changes or clears their custom status (the text they write), showing the before and after."],
-    ["improved", "Perfil do VIP: tocar na foto grande abre o perfil da pessoa no Discord.", "VIP page: tapping the large avatar opens the person's Discord profile."],
-    ["improved", "Companhias de call: a lista é guardada pelo ID da conta, então continua certa mesmo que a pessoa troque de nome ou @. Quando ela troca, os nomes e @ anteriores aparecem do lado, em \"Também\".", "Call companions: the list is keyed by account ID, so it stays correct even if the person changes their name or @. When they do, their previous names and @ show next to them under \"Also\"."],
-    ["new", "Histórico VIP › Calls: uma aba nova com todas as calls dos VIPs juntas, a mais recente no topo e a que está rolando agora marcada ao vivo. Cada call nova acende o contador vermelho na aba e no ícone do Histórico VIP, igual às outras atividades.", "VIP history › Calls: a new tab with all your VIPs' calls together, newest on top and the ongoing one marked live. Each new call lights up the red counter on the tab and on the VIP history icon, just like the other activity."],
+    ["new", "notes", "Status personalizado", "Registra quando o VIP define, muda ou remove.", "Mostra o antes e o depois, com o emoji. Mudanças feitas com o Discord fechado aparecem quando você volta.", "Custom status", "Logs when a VIP sets, changes or clears it.", "Shows before and after, with the emoji. Changes made while Discord was closed show up when you're back."],
+    ["new", "headset", "Aba Calls", "Todas as calls dos VIPs num lugar só.", "A mais recente no topo, a de agora marcada ao vivo, com contador de novidades.", "Calls tab", "All VIP calls in one place.", "Newest on top, the current one marked live, with an unread counter."],
+    ["new", "clock", "Depois da call", "Mostra quem saiu logo depois do VIP.", "O Lurk segue o canal por mais 3 minutos e registra quem saiu e quanto tempo depois.", "After the call", "Shows who left right after the VIP.", "Lurk watches the channel 3 more minutes and logs who left and how long after."],
+    ["improved", "globe", "Calls em outros servidores", "Percebe calls dos VIPs sem abrir o servidor.", "Usa o resumo que o Discord manda de tempos em tempos. Nesses casos as mudanças chegam com atraso.", "Calls in other servers", "Catches VIP calls without opening the server.", "Uses the periodic summary Discord sends. Changes arrive with a delay in those cases."],
+    ["improved", "person", "Foto do VIP", "Tocar abre o perfil no Discord.", "A foto grande no perfil do VIP abre o perfil da pessoa.", "VIP photo", "Tapping opens the Discord profile.", "The large photo on the VIP page opens their profile."],
+    ["improved", "group", "Companhias de call", "Continua certa quando a pessoa troca de nome.", "A lista é guardada pelo ID, e os nomes anteriores aparecem em \"Também\".", "Call companions", "Stays right when someone renames.", "The list is stored by ID, and previous names show under \"Also\"."],
   ] },
   { version: "2.16.1", items: [
-    ["fixed", "Calls dos VIPs: o estado de áudio no topo agora mostra como a pessoa ficou no fim da call, e não \"em algum momento\". Se ela entrou com o áudio desativado e depois reativou, isso aparece na linha de entrada, e mutar o microfone e desativar o áudio deixaram de virar dois registros no mesmo instante.", "VIP calls: the audio state at the top now shows how the person ended the call, not \"at any point\". If they joined deafened and then undeafened, that shows on the join line, and muting the mic and deafening no longer create two separate timeline entries at the same moment."],
-    ["improved", "Rotina: o tempo típico de resposta ficou mais preciso. Em vez de contar cada mensagem de uma conversa rápida, ele mede quanto cada um leva pra responder depois de um tempo parado.", "Routine: the typical reply time is more accurate. Instead of counting every message in a fast back-and-forth, it measures how long each of you takes to respond after a quiet gap."],
+    ["fixed", "speaker", "Áudio na call", "Mostra como a pessoa terminou a call.", "Mutar e desativar o áudio não viram mais dois registros no mesmo instante.", "Call audio", "Shows how the person ended the call.", "Muting and deafening no longer create two entries at once."],
+    ["improved", "routine", "Tempo de resposta", "Mais preciso na Rotina.", "Mede quanto cada um leva pra responder depois de um tempo parado, não cada mensagem rápida.", "Reply time", "More accurate in Routine.", "Measures how long each takes to reply after a pause, not every quick message."],
   ] },
   { version: "2.16.0", items: [
-    ["new", "Busca geral: o campo no topo do Início procura uma pessoa ou um texto em todo o Lurk de uma vez (VIPs, Digitou e apagou, mensagens dos VIPs, Menções, Desistiram, calls e Solicitações).", "Global search: the field at the top of Home looks for a person or text across all of Lurk at once (VIPs, Typed & quit, VIP messages, Mentions, Gave up, calls and Requests)."],
-    ["new", "Início › Resumo da semana: quem mais digitou e apagou, VIPs com mais tempo online e em call, quem mais apagou mensagens e os outros números dos últimos 7 dias. Só aparece quando você abre.", "Home › Week in review: who typed & quit the most, VIPs online and in calls the longest, who deleted the most and the other numbers from the last 7 days. It only shows when you open it."],
-    ["new", "Boas-vindas: na primeira vez que o Lurk é aberto, uma tela curta explica o que já funciona e o que vale ligar.", "Welcome: the first time Lurk is opened, a short screen explains what already works and what's worth turning on."],
-    ["new", "Perfil do VIP › Exportar histórico: salva num arquivo tudo que o Lurk tem daquela pessoa.", "VIP page › Export history: saves everything Lurk has on that person to a file."],
-    ["new", "Perfil do VIP › Calls › Companhias de call: ranking de com quem o VIP mais fica em call, com quantas calls, quanto tempo juntos e quando foi a última.", "VIP page › Calls › Call companions: a ranking of who the VIP is in calls with the most, with how many calls, how long together and when the last one was."],
-    ["new", "Aviso por combinação: o sino ao lado de cada pessoa da call avisa quando o VIP estiver em call com ela. Os avisos ligados aparecem em \"Avisar quando\".", "Combo alerts: the bell next to each person in a call alerts you when the VIP is in a call with them. Active alerts show up under \"Notify me when\"."],
-    ["new", "Perfil do VIP › Dia: uma linha do tempo única com tudo que o VIP fez no dia, em ordem: status, calls, mensagens, edições, apagadas, reações, perfil e digitação. Dá pra voltar e avançar os dias. A aba Atividade agora se chama Status.", "VIP page › Day: a single timeline with everything the VIP did that day, in order: status, calls, messages, edits, deletes, reactions, profile and typing. You can go back and forward through days. The Activity tab is now called Status."],
-    ["improved", "Perfil do VIP › Mensagens também mostra as reações, com um filtro \"Reações\".", "VIP page › Messages also shows reactions, with a \"Reactions\" filter."],
-    ["new", "Ajustes › Saúde do Lurk: mostra o que está funcionando e o que parou depois de uma atualização do Discord, com os últimos sinais recebidos. Se algo parar, o Lurk avisa uma vez.", "Settings › Lurk health: shows what's working and what stopped after a Discord update, with the last signals received. If something breaks, Lurk tells you once."],
-    ["new", "Ajustes › Modo foco › Horário de silêncio: escolha um horário em que o Lurk não manda avisos, como de madrugada. Vem desligado e tudo continua sendo registrado.", "Settings › Focus mode › Quiet hours: pick hours when Lurk sends no alerts, like overnight. It's off by default and everything is still logged."],
-    ["new", "Solicitações › Enviados: os pedidos de amizade que você mandou e ainda estão sem resposta, com há quanto tempo foi enviado, idade da conta, amigos e servidores em comum, e botões pra cancelar o pedido ou ver o perfil.", "Requests › Sent: the friend requests you sent that are still unanswered, with how long ago you sent them, account age, mutual friends and servers, and buttons to cancel the request or view the profile."],
-    ["new", "Desistiram › Pedidos recusados: quando alguém recusa um pedido que você mandou, ele vai pra cá, com quando você pediu e depois de quanto tempo a pessoa recusou. O aviso segue o mesmo ajuste dos pedidos cancelados.", "Gave up › Declined requests: when someone declines a request you sent, it lands here, with when you sent it and how long until they declined. The alert follows the same setting as canceled requests."],
+    ["new", "search", "Busca geral", "Procura uma pessoa ou texto em todo o Lurk.", "Fica no topo do Início e busca em VIPs, mensagens, menções, calls e solicitações.", "Global search", "Find a person or text across Lurk.", "At the top of Home, searching VIPs, messages, mentions, calls and requests."],
+    ["new", "sparkle", "Resumo da semana", "Os números dos últimos 7 dias.", "Quem mais digitou e apagou, VIPs mais online e em call, e mais. Só carrega quando você abre.", "Weekly summary", "The numbers from the last 7 days.", "Who typed and deleted most, VIPs most online and in calls, and more. Only loads when opened."],
+    ["new", "routine", "Dia do VIP", "Tudo que o VIP fez no dia, em ordem.", "Status, calls, mensagens, perfil e digitação numa linha do tempo. Dá pra navegar entre os dias.", "VIP day", "Everything a VIP did in a day, in order.", "Status, calls, messages, profile and typing on one timeline. Browse between days."],
+    ["new", "group", "Companhias de call", "Com quem o VIP mais fica em call.", "Ranking com número de calls, tempo juntos e a última vez.", "Call companions", "Who a VIP spends the most call time with.", "Ranked by calls, time together and last time."],
+    ["new", "bell", "Aviso por combinação", "Avisa quando o VIP estiver em call com alguém.", "Use o sino ao lado de cada pessoa da call.", "Combo alert", "Alerts when a VIP is in a call with someone.", "Use the bell next to each person in the call."],
+    ["new", "shield", "Saúde do Lurk", "Mostra o que está funcionando.", "Se algo parar depois de uma atualização do Discord, o Lurk avisa uma vez.", "Lurk health", "Shows what's working.", "If something breaks after a Discord update, Lurk tells you once."],
+    ["new", "moon", "Horário de silêncio", "Um horário sem avisos.", "Vem desligado, e tudo continua sendo registrado.", "Quiet hours", "A time window with no alerts.", "Off by default, and everything is still logged."],
+    ["new", "userPlus", "Pedidos enviados", "Seus pedidos sem resposta.", "Com há quanto tempo foi enviado, dados da conta e botão pra cancelar.", "Sent requests", "Your unanswered friend requests.", "With how long ago, account details and a cancel button."],
+    ["new", "userX", "Pedidos recusados", "Quem recusou o seu pedido.", "Mostra quando você pediu e quanto tempo a pessoa levou pra recusar.", "Declined requests", "Who declined your request.", "Shows when you asked and how long they took to decline."],
+    ["new", "archive", "Exportar histórico", "Salva tudo de um VIP num arquivo.", "Fica no perfil do VIP.", "Export history", "Saves everything about a VIP to a file.", "On the VIP page."],
+    ["new", "sparkle", "Boas-vindas", "Uma tela curta na primeira vez.", "Explica o que já funciona e o que vale ligar.", "Welcome", "A short screen on first launch.", "Explains what works and what's worth turning on."],
+    ["improved", "star", "Reações no perfil", "Mensagens do VIP mostram as reações.", "Com o filtro \"Reações\".", "Reactions on profile", "VIP messages show reactions.", "With a \"Reactions\" filter."],
   ] },
   { version: "2.15.0", items: [
-    ["new", "Calls dos VIPs: a pessoa monitorada agora aparece no topo da lista de quem está na call, com foto, nome e se está mutada, sem áudio, transmitindo a tela ou com câmera. Cada pessoa tem um botão pra abrir o perfil, e quando o canal tem limite de pessoas aparece quantos lugares estão ocupados.", "VIP calls: the person you're watching now shows at the top of who's in the call, with their photo, name and whether they're muted, deafened, sharing their screen or on camera. Everyone has a button to open their profile, and when the channel has a user limit it shows how many spots are taken."],
-    ["new", "Calls dos VIPs: cada pessoa da call mostra em quantas calls já esteve junto com o VIP e se também estava na última call dele.", "VIP calls: everyone in the call shows how many calls they've shared with the VIP and whether they were also in the VIP's last call."],
-    ["fixed", "Quando o Lurk recarrega (numa atualização, por exemplo) com um VIP em call, ela continua sendo a mesma call em vez de contar como uma nova. As calls que já tinham sido divididas assim são juntadas de novo.", "When Lurk reloads (on an update, for example) while a VIP is in a call, it stays the same call instead of counting as a new one. Calls that were already split this way are merged back."],
-    ["fixed", "O \"offline há…\" não aparecia pra VIPs que ficaram offline enquanto o Lurk estava fechado ou recarregando. Agora aparece, contando a partir da última vez que o Lurk viu a pessoa online.", "\"Offline for…\" didn't show for VIPs who went offline while Lurk was closed or reloading. It now shows, counting from the last time Lurk saw them online."],
-    ["fixed", "Um VIP invisível em call gerava um \"visto invisível\" novo a cada 5 minutos. Agora é um registro só por call, mostrando há quanto tempo a pessoa está na call invisível, e o aviso chega uma vez só. Os registros repetidos que já existiam foram juntados.", "An invisible VIP in a call created a new \"seen invisible\" every 5 minutes. Now it's a single entry per call that shows how long they've been in the call invisible, and you get one notification. Existing repeated entries were merged."],
-    ["improved", "Na lista de quem está na call, a pessoa monitorada e os outros VIPs agora são marcados com uma estrela no lugar de texto.", "In the list of who's in a call, the person you're watching and other VIPs are now marked with a star instead of text."],
-    ["fixed", "Calls de VIPs que já estavam numa call quando o Discord abriu, ou que não são seus amigos, agora aparecem certinho. O Lurk confere a cada 15 segundos.", "Calls of VIPs who were already in a call when Discord opened, or who aren't your friends, now show up correctly. Lurk checks every 15 seconds."],
-    ["new", "Histórico VIP › Mensagens agora mostra as reações dos VIPs, com o emoji certinho e a mensagem em que reagiram, inclusive no seu privado. Se o VIP tirar a reação, aparece \"reagiu e tirou\" com quanto tempo ela ficou. Tem um filtro \"Reações\" e um aviso novo, \"Tirar uma reação\", desligado por padrão.", "VIP history › Messages now shows VIP reactions, with the right emoji and the message they reacted to, including in your DMs. If the VIP removes it, it shows \"reacted, then removed it\" with how long it stayed. There's a \"Reactions\" filter and a new \"They remove a reaction\" alert, off by default."],
-    ["improved", "Histórico VIP › Mensagens não mostra mais as mensagens normais do seu privado com o VIP, que você já viu. Do privado aparecem só as editadas e apagadas. Mensagens de servidores e grupos continuam todas lá, e a busca continua achando tudo.", "VIP history › Messages no longer shows regular messages from your DMs with the VIP, which you've already seen. From DMs, only edited and deleted ones show up. Messages from servers and groups are all still there, and search still finds everything."],
-    ["new", "Quando um VIP é pego invisível, o \"offline há…\" vira \"visto invisível há…\", contando desde a última atividade dele. Aparece nas mensagens diretas, no topo da conversa, na Lista VIP e no perfil do VIP. Fica assim até a pessoa aparecer online, ausente ou não perturbe de novo.", "When a VIP is caught invisible, \"offline for…\" becomes \"seen invisible … ago\", counting from their last activity. It shows in your DM list, at the top of the conversation, in the VIP list and on the VIP's page. It stays that way until they show up as online, idle or do not disturb again."],
-    ["improved", "O Lurk agora também percebe que um VIP está invisível quando ele entra ou está em call, reage, edita ou apaga uma mensagem, além de digitar e mandar mensagem. Vale também pra VIPs que não são seus amigos.", "Lurk now also notices a VIP is invisible when they join or are in a call, react, edit or delete a message, besides typing and sending messages. It works for VIPs who aren't your friends too."],
+    ["new", "headset", "Quem está na call", "O VIP no topo, com mudo, tela e câmera.", "Cada pessoa tem botão de perfil e mostra quantas calls já fez com o VIP. Canais com limite mostram os lugares ocupados.", "Who's in the call", "The VIP on top, with mute, screen and camera.", "Each person has a profile button and shows how many calls they shared with the VIP. Limited channels show seats taken."],
+    ["new", "star", "Reações dos VIPs", "Aparecem em Mensagens, inclusive no seu privado.", "Se o VIP tirar a reação, mostra quanto tempo ela ficou. Tem aviso opcional pra isso.", "VIP reactions", "Shown in Messages, including your DMs.", "If the VIP removes it, shows how long it stayed. Optional alert for that."],
+    ["new", "eye", "Visto invisível", "Substitui o \"offline há…\" quando o VIP é pego.", "Conta desde a última atividade e fica até a pessoa aparecer online de novo.", "Seen invisible", "Replaces \"offline for…\" when a VIP is caught.", "Counts from the last activity and stays until they show up online again."],
+    ["improved", "eye", "Detectar invisível", "Pega também por call, reação e edição.", "Vale pra VIPs que não são seus amigos.", "Invisible detection", "Also catches calls, reactions and edits.", "Works for VIPs who aren't your friends too."],
+    ["improved", "star", "VIPs na call", "Marcados com estrela.", "No lugar do texto.", "VIPs in calls", "Marked with a star.", "Instead of text."],
+    ["improved", "notes", "Mensagens do privado", "Só as editadas e apagadas.", "As normais você já viu. A busca continua achando tudo.", "DM messages", "Only edited and deleted ones.", "You've already seen the rest. Search still finds everything."],
+    ["fixed", "clock", "Call ao recarregar", "Continua sendo a mesma call.", "Calls divididas antes foram juntadas.", "Call on reload", "Stays the same call.", "Previously split calls were merged."],
+    ["fixed", "clock", "Offline há…", "Aparece mesmo se o Lurk estava fechado.", "Conta da última vez que o Lurk viu a pessoa online.", "Offline for…", "Shows even if Lurk was closed.", "Counts from the last time Lurk saw them online."],
+    ["fixed", "eye", "Invisível em call", "Um registro só por call.", "Antes repetia a cada 5 minutos. Os repetidos foram juntados.", "Invisible in a call", "One entry per call.", "It used to repeat every 5 minutes. Duplicates were merged."],
+    ["fixed", "headset", "Calls já em andamento", "Aparecem certinho.", "Inclui VIPs que não são seus amigos. Confere a cada 15 segundos.", "Ongoing calls", "Now show up properly.", "Includes VIPs who aren't your friends. Checked every 15 seconds."],
   ] },
   { version: "2.14.0", items: [
-    ["improved", "\"Desconhecidos\" agora se chama \"Desistiram\" e fica dentro de Solicitações, junto com os pedidos de amizade. As duas coisas ligam e desligam juntas em Ajustes › Solicitações, e a tela inicial mostra só Solicitações.", "\"Strangers\" is now called \"Gave up\" and lives inside Requests, next to friend requests. Both turn on and off together in Settings › Requests, and the home screen shows just Requests."],
-    ["new", "Desistiram: quem desiste mais de uma vez ganha uma etiqueta como \"2ª vez\", e tocar nela mostra as vezes anteriores.", "Gave up: people who give up more than once get a tag like \"2nd time\", and tapping it shows the earlier times."],
-    ["improved", "Pedidos cancelados: tocar no card abre o perfil da pessoa.", "Canceled requests: tapping a card opens the person's profile."],
-    ["improved", "O contador do botão de Solicitações agora inclui as novidades de Desistiram.", "The Requests button counter now includes what's new in Gave up."],
-    ["fixed", "Pedidos cancelados: o card ficou mais claro, com quando a pessoa pediu e depois de quanto tempo cancelou em linhas separadas. Pedidos feitos há mais de 24 horas mostram a data junto com o horário.", "Canceled requests: the card is clearer, with when they sent it and how long until they canceled on separate lines. Requests sent more than 24 hours ago show the date along with the time."],
-    ["improved", "Quem você tinha tirado da Lista VIP antes da versão 2.13.0 agora aparece em Removidos recentemente, com o prazo começando de novo pra você restaurar antes de o histórico ser apagado.", "People you removed from your VIP list before version 2.13.0 now show up under Recently removed, with a fresh deadline to restore them before their history is deleted."],
+    ["new", "userX", "Desistiram", "Quem desiste mais de uma vez ganha etiqueta.", "Ex.: \"2ª vez\". Tocar mostra as anteriores.", "Gave up", "Repeat cancelers get a tag.", "E.g. \"2nd time\". Tap to see earlier ones."],
+    ["improved", "userPlus", "Desistiram em Solicitações", "Saiu de \"Desconhecidos\" e foi pra Solicitações.", "Os dois ligam e desligam juntos, e o contador inclui os dois.", "Gave up under Requests", "Moved from \"Strangers\" into Requests.", "Both toggle together, and the counter includes both."],
+    ["improved", "userX", "Pedidos cancelados", "Card mais claro e tocável.", "Quando pediu e quando cancelou em linhas separadas. Tocar abre o perfil.", "Canceled requests", "Clearer, tappable card.", "When they asked and canceled on separate lines. Tap opens the profile."],
+    ["improved", "trash", "Removidos antes da 2.13", "Voltaram pra Removidos recentemente.", "Com o prazo reiniciado pra você restaurar.", "Removed before 2.13", "Back in Recently removed.", "With the deadline restarted so you can restore."],
   ] },
   { version: "2.13.0", items: [
-    ["new", "Lista VIP: quem você remove fica 7 dias em Removidos recentemente, com o histórico guardado. Dá pra desfazer logo depois de remover, restaurar ou apagar na hora, e se adicionar a pessoa de novo nesse prazo, tudo volta. O prazo dá pra mudar em Ajustes › Lista VIP.", "VIP list: people you remove stay under Recently removed for 7 days with their history kept. You can undo right after removing, restore or delete right away, and adding them back in that time brings everything back. You can change the deadline in Settings › VIP list."],
-    ["improved", "Ao remover pelo perfil do VIP, dá pra escolher apagar todo o histórico na hora.", "When removing from a VIP's page, you can choose to delete all their history right away."],
-    ["new", "Botão direito num canal, categoria ou servidor › Ignorar no Lurk: o Lurk para de registrar tudo que acontece ali, como mensagens, apagadas, editadas, menções, palavras-chave, digitação e calls. O que já tinha sido salvo continua. A lista fica em Ajustes › Ignorados.", "Right-click a channel, category or server › Ignore in Lurk: Lurk stops logging everything that happens there, like messages, deletes, edits, mentions, keywords, typing and calls. What was already saved stays. The list is in Settings › Ignored."],
-    ["improved", "Grupos ignorados agora também deixam de registrar mensagens dos VIPs, apagadas e menções, e não só o digitou e apagou.", "Ignored groups now also stop logging VIP messages, deletes and mentions, not just typed & quit."],
-    ["improved", "\"Amigos\" agora se chama \"Solicitações\" e tem uma busca por nome ou @ nos novos pedidos, no Spam e em quem te removeu.", "\"Friends\" is now called \"Requests\" and has a search by name or @ in new requests, Spam and who removed you."],
+    ["new", "trash", "Removidos recentemente", "VIPs removidos ficam 7 dias guardados.", "Dá pra desfazer, restaurar ou apagar na hora. O prazo é ajustável.", "Recently removed", "Removed VIPs are kept for 7 days.", "Undo, restore or delete right away. The window is adjustable."],
+    ["new", "ban", "Ignorar no Lurk", "Pare de registrar um canal ou servidor.", "Botão direito no canal, categoria ou servidor. O que já foi salvo continua.", "Ignore in Lurk", "Stop logging a channel or server.", "Right-click a channel, category or server. Saved data stays."],
+    ["improved", "trash", "Remover com histórico", "Escolha apagar tudo ao remover.", "Pelo perfil do VIP.", "Remove with history", "Choose to wipe everything when removing.", "From the VIP page."],
+    ["improved", "ban", "Grupos ignorados", "Param de registrar tudo.", "Não só o digitou e apagou.", "Ignored groups", "Stop logging everything.", "Not just typed and deleted."],
+    ["improved", "search", "Solicitações", "Novo nome e busca por nome ou @.", "\"Amigos\" virou \"Solicitações\".", "Requests", "New name and search by name or @.", "\"Friends\" became \"Requests\"."],
   ] },
   { version: "2.12.0", items: [
-    ["new", "Lista VIP: novo aviso \"Entrar ou sair de um servidor em comum\", desligado por padrão. As entradas e saídas aparecem no Histórico VIP › Perfil com o servidor, a entrada, a saída e quanto tempo a pessoa ficou.", "VIP list: a new \"They join or leave a shared server\" alert, off by default. Joins and leaves show up in VIP history › Profile with the server, when they joined, when they left and how long they stayed."],
-    ["improved", "Perfil do VIP: botão vermelho Remover ao lado de Mensagem, Rotina, Galeria e Notas.", "VIP page: a red Remove button next to Message, Routine, Gallery and Notes."],
-    ["new", "Ajustes › Lista VIP › Ao adicionar um VIP: escolha quais avisos já vêm ligados em cada pessoa nova. Se quiser, dá pra usar esse padrão também nos VIPs que já estão na lista.", "Settings › VIP list › When adding a VIP: choose which alerts come turned on for each new person. You can also use those defaults on people already on your list."],
-    ["improved", "\"Ficar online em hora incomum\" e \"Ficar online bem mais que o normal\" agora vêm desligados nos VIPs novos.", "\"They come online at an unusual time\" and \"They stay online far longer than usual\" are now off for new VIPs."],
+    ["new", "globe", "Servidores em comum", "Aviso quando o VIP entra ou sai.", "Mostra entrada, saída e quanto tempo ficou. Vem desligado.", "Shared servers", "Alert when a VIP joins or leaves.", "Shows join, leave and how long they stayed. Off by default."],
+    ["new", "gear", "Avisos padrão", "Escolha os avisos de cada VIP novo.", "Dá pra aplicar o padrão nos VIPs que já estão na lista.", "Default alerts", "Pick alerts for each new VIP.", "Can be applied to existing VIPs too."],
+    ["improved", "trash", "Botão Remover", "No perfil do VIP.", "Junto de Mensagem, Rotina, Galeria e Notas.", "Remove button", "On the VIP page.", "Next to Message, Routine, Gallery and Notes."],
+    ["improved", "bell", "Avisos fora do normal", "Vêm desligados nos VIPs novos.", "Hora incomum e tempo online acima do normal.", "Unusual alerts", "Off for new VIPs.", "Unusual hour and longer than usual online."],
   ] },
   { version: "2.11.1", items: [
-    ["improved", "Mensagens editadas: as versões agora aparecem numa linha do tempo, com o horário à esquerda, o texto sempre alinhado e, entre uma versão e outra, quanto tempo a pessoa levou pra editar.", "Edited messages: versions now show as a timeline, with the time on the left, the text always lined up and, between versions, how long the person took to edit."],
+    ["improved", "notes", "Mensagens editadas", "Versões numa linha do tempo.", "Com o tempo que a pessoa levou entre uma edição e outra.", "Edited messages", "Versions on a timeline.", "With how long between each edit."],
   ] },
   { version: "2.11.0", items: [
-    ["new", "Lista VIP: botão Notas em cada VIP, com notas pessoais datadas e datas importantes (aniversário, desde quando são amigos e datas livres que podem repetir todo ano). No dia, o Lurk avisa ao abrir o Discord ou à meia-noite; dá para escolher um horário em Ajustes › Lista VIP.", "VIP list: a Notes button on each VIP with dated personal notes and important dates (birthday, how long you've been friends and custom dates that can repeat every year). On the day, Lurk notifies you when Discord opens or at midnight; you can pick a time in Settings › VIP list."],
-    ["new", "Lista VIP: botão Galeria com todas as fotos de perfil, banners, fotos e vídeos salvos de cada VIP, separados por data.", "VIP list: a Gallery button with every saved avatar, banner, photo and video of each VIP, grouped by date."],
-    ["new", "Lista VIP: avisos de fora do normal quando o VIP fica online numa hora em que quase nunca fica, ou fica online bem mais tempo que o normal. Liga e desliga por VIP em \"Avisar quando\".", "VIP list: out-of-the-ordinary alerts when a VIP comes online at a time they almost never are, or stays online far longer than usual. Turn them on or off per VIP under \"Notify me when\"."],
-    ["new", "Perfil do VIP: uma linha com o que esperar agora, como \"costuma sair por volta das 0h30\" ou \"provável voltar por volta das 19h\".", "VIP page: a line on what to expect right now, like \"usually leaves around 0:30\" or \"likely back around 19:00\"."],
-    ["new", "Rotina: quanto tempo o VIP e você costumam levar para responder no privado, e quanto tempo vocês ficam online juntos.", "Routine: how long the VIP and you usually take to reply in DMs, and how long you're online together."],
-    ["improved", "Perfil do VIP mais enxuto: os botões agora são Mensagem, Rotina, Galeria e Notas, \"Monitorar perfil\" foi para dentro de \"Avisar quando\" e \"Remover da Lista VIP\" foi para o fim da página.", "Leaner VIP page: the buttons are now Message, Routine, Gallery and Notes, \"Watch profile\" moved into \"Notify me when\" and \"Remove from VIP list\" moved to the bottom of the page."],
-    ["improved", "Filtros viraram etiquetas que nunca ficam cortadas, e quando uma aba com novidade está escondida aparece um aviso na borda.", "Filters are now chips that never get cut off, and a hidden tab with something new shows a dot at the edge."],
-    ["improved", "Tela inicial: os cards deixam claro que contam o dia de hoje, e o de mensagens apagadas abre direto nas apagadas do Histórico VIP.", "Home: the cards make it clear they count today, and the deleted messages card opens straight to deleted messages in VIP history."],
-    ["improved", "Amigos › Te removeram: tocar no card abre a conversa com a pessoa.", "Friends › Removed you: tapping a card opens the DM with that person."],
-    ["improved", "Textos revisados: \"Novos contatos\" agora se chama \"Desconhecidos\", Tempo em call e Histórico VIP têm páginas próprias nos Ajustes, o perfil do VIP mostra quantas vezes a pessoa ficou invisível hoje, e avisos e erros ficaram mais curtos e claros.", "Reworded text: \"New contacts\" is now \"Strangers\", Call time and VIP history have their own pages in Settings, the VIP page shows how many times the person was invisible today, and notices and errors are shorter and clearer."],
-    ["improved", "Dá para usar o Lurk pelo teclado com indicação de foco, as abas mudam com as setas, e números, botões e o mapa da Rotina ficaram mais legíveis.", "Lurk now works by keyboard with a visible focus ring, tabs switch with the arrow keys, and numbers, buttons and the Routine map are easier to read."],
-
-    ["fixed", "Fotos de perfil, banners e fotos e vídeos salvos dos VIPs apareciam como \"?\" ou não abriam, mesmo estando salvos na pasta LurkMedia. Agora aparecem normalmente.", "VIPs' saved avatars, banners, photos and videos showed up as \"?\" or wouldn't open, even though they were saved in the LurkMedia folder. They show up normally now."],
+    ["new", "notes", "Notas", "Notas e datas importantes de cada VIP.", "No dia, o Lurk avisa ao abrir o Discord ou à meia-noite.", "Notes", "Notes and key dates for each VIP.", "On the day, Lurk alerts when Discord opens or at midnight."],
+    ["new", "gallery", "Galeria", "Fotos, banners e mídias de cada VIP.", "Separados por data.", "Gallery", "Photos, banners and media for each VIP.", "Sorted by date."],
+    ["new", "bell", "Fora do normal", "Avisa hora incomum ou tempo online acima do normal.", "Liga por VIP em \"Avisar quando\".", "Out of the ordinary", "Alerts on unusual hours or long online time.", "Turn on per VIP in \"Alert when\"."],
+    ["new", "routine", "O que esperar", "Previsão de quando o VIP sai ou volta.", "Ex.: \"costuma sair por volta das 0h30\".", "What to expect", "Guess when a VIP leaves or returns.", "E.g. \"usually leaves around 12:30 AM\"."],
+    ["new", "routine", "Tempo de resposta", "Quanto cada um leva pra responder.", "E quanto tempo vocês ficam online juntos.", "Reply time", "How long each of you takes to reply.", "And how long you're online together."],
+    ["improved", "person", "Perfil do VIP", "Mais enxuto.", "Botões Mensagem, Rotina, Galeria e Notas. Remover foi pro fim.", "VIP page", "Leaner.", "Message, Routine, Gallery and Notes buttons. Remove moved to the end."],
+    ["improved", "sparkle", "Interface", "Filtros, teclado e textos revisados.", "Filtros nunca cortam, abas mudam com as setas e os textos ficaram mais curtos.", "Interface", "Filters, keyboard and copy reworked.", "Filters never clip, tabs switch with arrows and copy is shorter."],
+    ["fixed", "gallery", "Mídias dos VIPs", "Voltaram a abrir.", "Fotos e banners salvos apareciam como \"?\".", "VIP media", "Open again.", "Saved photos and banners showed as \"?\"."],
   ] },
   { version: "2.10.2", items: [
-    ["improved", "Mensagens apagadas e editadas dos VIPs agora mostram a data e a hora em que foram enviadas, além de quando foram apagadas ou editadas e quanto tempo ficaram no ar.", "VIPs' deleted and edited messages now show the date and time they were sent, along with when they were deleted or edited and how long they stayed up."],
+    ["improved", "clock", "Apagadas e editadas", "Mostram quando foram enviadas.", "E quanto tempo ficaram no ar.", "Deleted and edited", "Show when they were sent.", "And how long they stayed up."],
   ] },
   { version: "2.10.1", items: [
-    ["improved", "Fotos de perfil e banners dos VIPs agora ficam com todo o histórico, não só a atual e a anterior. Ficam na subpasta Perfil de cada pessoa, com a data no nome, e têm limite próprio de 500 MB, ajustável em Ajustes › Lista VIP. A foto atual de cada um nunca é apagada.", "VIPs' avatars and banners now keep their full history, not just the current and previous one. They're saved in each person's Perfil folder with the date in the name, with their own 500 MB limit you can change in Settings › VIP list. Nobody's current one is ever deleted."],
+    ["improved", "gallery", "Histórico de fotos", "Guarda todas as fotos e banners.", "Na pasta Perfil de cada VIP, com limite próprio. A atual nunca é apagada.", "Photo history", "Keeps every photo and banner.", "In each VIP's Profile folder, with its own limit. The current one is never deleted."],
   ] },
   { version: "2.10.0", items: [
-    ["new", "Fotos, vídeos e GIFs dos VIPs agora aparecem direto nas mensagens. Clique para ver em tamanho grande, em tela cheia ou abrir na pasta.", "VIPs' photos, videos and GIFs now show right in the messages. Click to see them large, in full screen or open them in their folder."],
-    ["new", "O Lurk salva os anexos dos VIPs na pasta LurkMedia, com uma pasta para cada pessoa, então eles continuam disponíveis mesmo depois que a mensagem é apagada. Escolha o tamanho máximo da pasta e de cada arquivo em Ajustes › Lista VIP.", "Lurk saves VIPs' attachments in the LurkMedia folder, one folder per person, so they stay available even after the message is deleted. Choose the maximum folder and file size in Settings › VIP list."],
-    ["fixed", "A foto de perfil e o banner anteriores não somem mais quando a pessoa troca: o Lurk guarda a atual e a anterior de cada VIP.", "The previous avatar and banner no longer disappear when someone changes them: Lurk keeps the current and the previous one for each VIP."],
+    ["new", "gallery", "Mídia nas mensagens", "Fotos, vídeos e GIFs aparecem direto.", "Clique pra ampliar ou abrir na pasta.", "Media in messages", "Photos, videos and GIFs show inline.", "Click to enlarge or open the folder."],
+    ["new", "storage", "LurkMedia", "Anexos dos VIPs salvos no PC.", "Continuam lá mesmo se a mensagem for apagada. Limites ajustáveis.", "LurkMedia", "VIP attachments saved on your PC.", "They stay even if the message is deleted. Adjustable limits."],
+    ["fixed", "gallery", "Foto anterior", "Não some mais ao trocar.", "Guarda a atual e a anterior.", "Previous photo", "No longer lost on change.", "Keeps the current and previous one."],
   ] },
   { version: "2.9.4", items: [
-    ["fixed", "O Lurk agora identifica mensagens apagadas e editadas antes de qualquer outro plugin. Isso resolve conflitos que às vezes impediam o registro de mensagens dos VIPs, ghost pings e respostas apagadas.", "Lurk now picks up deleted and edited messages before any other plugin. This fixes conflicts that sometimes kept VIP messages, ghost pings and deleted replies from being logged."],
+    ["fixed", "notes", "Apagadas e editadas", "Registro mais confiável.", "Mensagens dos VIPs, ghost pings e respostas apagadas não se perdem mais.", "Deleted and edited", "More reliable logging.", "VIP messages, ghost pings and deleted replies no longer get lost."],
   ] },
   { version: "2.9.3", items: [
-    ["improved", "Histórico VIP › Mensagens: \"Tudo\" agora mostra todas as mensagens dos VIPs, não só as apagadas e editadas. Os filtros Apagadas, Editadas e Enviadas continuam.", "VIP history › Messages: \"All\" now shows every VIP message, not just deleted and edited ones. The Deleted, Edited and Sent filters are still there."],
+    ["improved", "notes", "Mensagens dos VIPs", "\"Tudo\" mostra todas as mensagens.", "Os filtros continuam.", "VIP messages", "\"All\" shows every message.", "Filters stay."],
   ] },
   { version: "2.9.2", items: [
-    ["improved", "Digitou e apagou nos servidores agora vem desligado e mostra os riscos antes de ligar. Ele foi desligado para todos nesta atualização; para usar de novo, ligue em Ajustes › Lista VIP.", "Typed & quit in servers is now off by default and shows the risks before you turn it on. This update turns it off for everyone; to use it again, turn it on in Settings › VIP list."],
-    ["improved", "O Lurk busca o perfil dos VIPs bem menos vezes e um de cada vez, em vez de todos juntos.", "Lurk loads your VIPs' profiles far less often and one at a time instead of all at once."],
-    ["improved", "Recusar vários pedidos de uma vez agora vai com intervalos variados de 2 a 5 segundos e no máximo 25 por vez.", "Declining many requests at once now waits a varied 2 to 5 seconds between each, up to 25 at a time."],
+    ["improved", "shield", "Digitou e apagou em servidores", "Vem desligado e mostra os riscos.", "Foi desligado pra todos. Ligue de novo em Ajustes › Lista VIP.", "Typed and deleted in servers", "Off by default, with risks shown.", "Turned off for everyone. Re-enable in Settings › VIP list."],
+    ["improved", "shield", "Menos chamadas", "Perfis buscados com menos frequência.", "Um de cada vez, e recusas em lote com intervalos.", "Fewer requests", "Profiles fetched less often.", "One at a time, and batch declines are spaced out."],
   ] },
   { version: "2.9.1", items: [
-    ["fixed", "Discord PTB e Canary agora guardam os dados do Lurk separados do Discord principal. A Lista VIP e o resto não somem mais quando os dois estão abertos ao mesmo tempo. Na primeira vez, eles começam com uma cópia dos dados do principal.", "Discord PTB and Canary now keep Lurk's data separate from the main Discord. Your VIP list and everything else no longer get lost when both are open at the same time. On first run they start with a copy of the main client's data."],
+    ["fixed", "storage", "PTB e Canary", "Dados separados do Discord principal.", "Nada some com os dois abertos. Começam com uma cópia.", "PTB and Canary", "Data kept apart from main Discord.", "Nothing is lost with both open. They start from a copy."],
   ] },
   { version: "2.9.0", items: [
-    ["new", "Pedidos de amizade: o Lurk lembra quem você já recusou e mostra \"Você recusou em…\" quando a pessoa pede de novo. No Filtro anti-spam dá para mandar essas pessoas direto para o Spam.", "Friend requests: Lurk remembers who you declined and shows \"You declined on…\" when they ask again. The Spam filter can send them straight to Spam."],
-    ["new", "Lista VIP: botão Rotina no perfil de cada VIP, com o mapa de Frequência das últimas 4 semanas, horário e dia mais ativo, média online por dia, quando costuma entrar e sair, comparação com a semana passada, melhor horário pra falar, quando mais conversa e se usa PC ou celular.", "VIP list: a Routine button on each VIP's page with a Frequency map of the last 4 weeks, most active hours and day, daily online average, when they usually come online and leave, a comparison with last week, the best time to talk, when they talk the most and whether they use desktop or mobile."],
-    ["new", "Modo discreto: esconde os botões do Lurk, a foto de quem está digitando e o \"offline há…\", e silencia os avisos, sem parar de registrar. Liga e desliga com Ctrl+Shift+L, e pode ligar sozinho quando você transmite a tela.", "Discreet mode: hides Lurk's buttons, the typing avatar and \"offline for…\", and silences notifications while still logging. Toggle it with Ctrl+Shift+L, and optionally turn it on automatically while you share your screen."],
+    ["new", "routine", "Rotina", "Os hábitos de cada VIP.", "Mapa de frequência, horários, média online e se usa PC ou celular.", "Routine", "Each VIP's habits.", "Activity map, hours, average online time and PC vs phone."],
+    ["new", "ninja", "Modo discreto", "Esconde o Lurk sem parar de registrar.", "Ctrl+Shift+L, e pode ligar sozinho ao transmitir a tela.", "Discreet mode", "Hides Lurk without stopping logging.", "Ctrl+Shift+L, and can turn on when you share your screen."],
+    ["new", "userX", "Já recusados", "Mostra quando você recusou antes.", "Dá pra mandar direto pro Spam.", "Declined before", "Shows when you declined before.", "Can send them straight to Spam."],
   ] },
   { version: "2.8.3", items: [
-    ["improved", "Ao voltar para a tela anterior, o Lurk volta na mesma aba, com os mesmos filtros e na mesma posição da lista. Tudo volta ao padrão quando você fecha e abre de novo.", "Going back returns you to the same tab, filters and scroll position you left. Everything resets when you close and reopen Lurk."],
+    ["improved", "button", "Voltar", "Mantém aba, filtros e posição.", "Tudo volta ao padrão ao reabrir.", "Back", "Keeps tab, filters and scroll.", "Everything resets when reopened."],
   ] },
   { version: "2.8.2", items: [
-    ["fixed", "O conteúdo das janelas agora fica alinhado com o topo dos dois lados, com ou sem barra de rolagem.", "Window content now lines up with the top bar on both sides, with or without a scrollbar."],
-    ["fixed", "As etiquetas do perfil (Amigo, Ausente…) voltaram a ficar centralizadas.", "Profile tags (Friend, Idle…) are centered again."],
-    ["improved", "Abas que não cabem mostram um degradê na borda indicando que dá para rolar, e a aba aberta fica sempre visível.", "Tabs that don't fit fade at the edge to show you can scroll, and the open tab always stays in view."],
+    ["fixed", "sidebar", "Alinhamento", "Janelas e etiquetas alinhadas.", "Com ou sem barra de rolagem.", "Alignment", "Windows and tags aligned.", "With or without a scrollbar."],
+    ["improved", "sidebar", "Abas roláveis", "Degradê indica que dá pra rolar.", "A aba aberta fica sempre visível.", "Scrollable tabs", "A fade shows you can scroll.", "The open tab stays visible."],
   ] },
   { version: "2.8.1", items: [
-    ["improved", "As bolinhas de status agora têm as mesmas formas do Discord: Ausente é uma lua, Não perturbar tem um traço e Invisível/Offline é um anel.", "Status dots now use Discord's own shapes: Idle is a moon, Do Not Disturb has a bar and Invisible/Offline is a ring."],
-    ["improved", "Contadores vermelhos menores, com o número mais legível.", "Smaller red counters with easier-to-read numbers."],
-    ["fixed", "Em Digitou e apagou, a foto da pessoa mostrava o status de quando ela digitou em vez do status atual.", "In Typed & quit, the person's avatar showed their status from when they typed instead of their current status."],
+    ["improved", "status", "Bolinhas de status", "Mesmas formas do Discord.", "E contadores menores e mais legíveis.", "Status dots", "Same shapes as Discord.", "And smaller, clearer counters."],
+    ["fixed", "keyboard", "Status no Digitou e apagou", "Mostra o status atual.", "Não o de quando a pessoa digitou.", "Status in Typed and deleted", "Shows the current status.", "Not the one from when they typed."],
   ] },
   { version: "2.8.0", items: [
-    ["new", "Itens novos destacados em todas as listas do Lurk, e um contador vermelho em cada categoria e aba com o que ainda não foi visto.", "New items are highlighted in every Lurk list, with a red counter on each category and tab showing what you haven't seen yet."],
-    ["new", "Lista VIP: nova opção \"Mandar mensagem num servidor\" em \"Avisar quando\". Avisa e conta no ícone do Histórico VIP quando aquele VIP manda mensagem num servidor.", "VIP list: new \"They send a message in a server\" option under \"Notify me when\". Notifies you and counts on the VIP history icon when that VIP sends a message in a server."],
+    ["new", "bell", "Novidades destacadas", "Contador em cada aba com o que não foi visto.", "Itens novos ficam destacados nas listas.", "Highlights", "A counter on each tab for unseen items.", "New items are highlighted in lists."],
+    ["new", "hash", "Mensagem em servidor", "Aviso quando o VIP manda mensagem num servidor.", "Em \"Avisar quando\".", "Server message", "Alert when a VIP posts in a server.", "In \"Alert when\"."],
   ] },
   { version: "2.7.3", items: [
-    ["improved", "O Spam agora fica no topo da lista de pedidos, logo abaixo do Filtro anti-spam.", "Spam now sits at the top of the request list, right below the Spam filter."],
-    ["improved", "Nomes mais curtos nos filtros dos pedidos, para caberem inteiros.", "Shorter request filter names so they fit."],
-    ["improved", "Espaçamento do topo das janelas do Lurk igual ao de baixo.", "Top spacing of Lurk windows now matches the bottom."],
+    ["improved", "sidebar", "Pedidos", "Spam no topo e filtros mais curtos.", "E espaçamento igual em cima e embaixo.", "Requests", "Spam on top and shorter filters.", "And even top and bottom spacing."],
   ] },
   { version: "2.7.2", items: [
-    ["improved", "Ao aceitar o pedido de alguém sem amigos em comum, o Lurk pede confirmação, igual ao Discord.", "Accepting a request from someone with no mutual friends asks for confirmation, just like Discord."],
-    ["improved", "Mensagens de erro mais claras.", "Clearer error messages."],
+    ["improved", "shield", "Aceitar desconhecido", "Pede confirmação.", "Quando não há amigos em comum. Erros ficaram mais claros.", "Accept a stranger", "Asks for confirmation.", "When there are no mutual friends. Errors are clearer."],
   ] },
   { version: "2.7.0", items: [
-    ["new", "Histórico VIP › Perfil: registra quando um VIP muda o nome, o @ ou a foto.", "VIP history › Profile: logs when a VIP changes their name, username or avatar."],
-    ["new", "Monitorar perfil: escolha um VIP e o Lurk confere a cada 15 minutos as contas conectadas, a bio, os pronomes e o banner dele.", "Watch profile: pick one VIP and Lurk checks their connected accounts, bio, pronouns and banner every 15 minutes."],
-    ["new", "Pedidos de amizade: filtros rápidos (Amigos em comum, Conta nova, Possível bot) e recusar todos os possíveis bots ou todo o Spam de uma vez.", "Friend requests: quick filters (Mutual friends, New account, Possible bot) and decline all possible bots or all of Spam at once."],
+    ["new", "person", "Histórico de perfil", "Registra nome, @ e foto.", "Sempre que o VIP muda.", "Profile history", "Logs name, @ and photo.", "Whenever the VIP changes them."],
+    ["new", "personBell", "Monitorar perfil", "Confere um VIP a cada 15 minutos.", "Contas conectadas, bio, pronomes e banner.", "Watch profile", "Checks one VIP every 15 minutes.", "Connected accounts, bio, pronouns and banner."],
+    ["new", "userPlus", "Filtros de pedidos", "Filtros rápidos e recusa em lote.", "Amigos em comum, conta nova e possível bot.", "Request filters", "Quick filters and batch decline.", "Mutual friends, new account and possible bot."],
   ] },
   { version: "2.6.0", items: [
-    ["new", "Amigos: um botão novo no topo mostra os pedidos de amizade pendentes e quem te removeu da lista de amigos, com contador de novidades. Vem desligado; ative em Ajustes › Amigos.", "Friends: a new top bar button shows pending friend requests and who removed you as a friend, with an unread counter. It's off by default; turn it on in Settings › Friends."],
-    ["new", "Cada pedido mostra há quanto tempo foi enviado, a idade da conta, amigos e servidores em comum (passe o mouse para ver quem são), Nitro e as etiquetas \"Conta nova\" e \"Possível bot\". Dá para aceitar, recusar e ver o perfil direto do card.", "Each request shows when it was sent, the account's age, mutual friends and servers (hover to see who), Nitro, and \"New account\" and \"Possible bot\" tags. Accept, decline or view the profile right from the card."],
-    ["new", "Filtro anti-spam: ignore servidores para mandar os pedidos de quem está neles para Spam (mesmo se a pessoa sair do servidor depois), e opcionalmente os possíveis bots também.", "Spam filter: ignore servers to send requests from their members to Spam (even if they leave the server later), and optionally possible bots too."],
-    ["improved", "O Lurk agora fecha pelo X azul no canto superior direito.", "Lurk now closes with the blue X in the top right corner."],
-    ["fixed", "A barra de rolagem branca do sistema foi trocada pela do Discord.", "The white system scrollbar was replaced with Discord's own."],
+    ["new", "userPlus", "Pedidos e remoções", "Pedidos pendentes e quem te removeu.", "Com contador. Ative em Ajustes › Amigos.", "Requests and removals", "Pending requests and who removed you.", "With a counter. Turn on in Settings › Friends."],
+    ["new", "person", "Card de pedido", "Idade da conta, amigos e servidores em comum.", "Aceite, recuse ou veja o perfil direto do card.", "Request card", "Account age, mutual friends and servers.", "Accept, decline or view the profile from the card."],
+    ["new", "shield", "Filtro anti-spam", "Manda pro Spam por servidor.", "E, se quiser, os possíveis bots.", "Anti-spam filter", "Sends to Spam by server.", "And possible bots, if you want."],
+    ["improved", "button", "Fechar", "Pelo X no canto.", "No topo à direita.", "Close", "With the X in the corner.", "Top right."],
+    ["fixed", "sidebar", "Barra de rolagem", "Igual à do Discord.", "No lugar da branca do sistema.", "Scrollbar", "Matches Discord.", "Instead of the white system one."],
   ] },
   { version: "2.5.0", items: [
-    ["new", "Arquivo morto: quando as mensagens dos VIPs passam do limite, as mais antigas vão para a pasta LurkArchives em vez de serem apagadas. Veja em Histórico VIP › Mensagens antigas.", "Archive: when VIP messages go over the limit, the oldest ones move to the LurkArchives folder instead of being deleted. See VIP history › Old messages."],
-    ["new", "Busca nas mensagens dos VIPs, com opção de procurar também no arquivo morto.", "Search VIP messages, with an option to search the archive too."],
-    ["new", "Ajustes › Armazenamento: limites de cada registro em um só lugar.", "Settings › Storage: every log limit in one place."],
-    ["improved", "O Lurk ficou mais leve: mensagens, status e calls dos VIPs agora ficam em arquivos separados, e o limite padrão de mensagens passou para 2000.", "Lurk is lighter: VIP messages, statuses and calls are now saved in separate files, and the default message limit is now 2000."],
-    ["improved", "O tempo total em call com cada pessoa agora é guardado para sempre.", "Your total call time with each person is now kept forever."],
+    ["new", "archive", "Arquivo morto", "Mensagens antigas vão pra LurkArchives.", "Em vez de serem apagadas.", "Archive", "Old messages move to LurkArchives.", "Instead of being deleted."],
+    ["new", "search", "Busca nas mensagens", "Procure nas mensagens dos VIPs.", "Inclusive no arquivo morto.", "Message search", "Search VIP messages.", "Archive included."],
+    ["new", "storage", "Armazenamento", "Todos os limites num lugar.", "Em Ajustes › Armazenamento.", "Storage", "All limits in one place.", "In Settings › Storage."],
+    ["improved", "storage", "Mais leve", "Dados em arquivos separados.", "E o tempo em call com cada pessoa fica guardado pra sempre.", "Lighter", "Data split into separate files.", "And call time with each person is kept forever."],
   ] },
   { version: "2.4.0", items: [
-    ["new", "Lista VIP: há quanto tempo a pessoa está offline aparece embaixo do nome dela na lista de mensagens diretas.", "VIP list: how long someone has been offline now shows under their name in your direct messages list."],
-    ["new", "Em Ajustes › Lista VIP › Última vez online você também pode mostrar há quanto tempo a pessoa está online, no topo da conversa aberta e na lista de membros dos servidores.", "In Settings › VIP list › Last online you can also show how long someone has been online, at the top of the open conversation and in server member lists."],
+    ["new", "clock", "Offline há…", "Aparece embaixo do nome nas DMs.", "E, se quiser, o online há… no topo da conversa e nos membros.", "Offline for…", "Shows under the name in DMs.", "And optionally online for… atop chats and in member lists."],
   ] },
   { version: "2.3.1", items: [
-    ["improved", "Melhorias no sistema de atualização.", "Improvements to the update system."],
+    ["improved", "refresh", "Atualizações", "Sistema de atualização melhorado.", "Mais confiável.", "Updates", "Improved update system.", "More reliable."],
   ] },
   { version: "2.3.0", items: [
-    ["new", "O Lurk agora se atualiza sozinho.", "Lurk now updates itself."],
-    ["new", "Depois de cada atualização você escolhe se quer ver as novidades. Ajuste em Ajustes › Atualizações.", "After each update you choose whether to see what's new. Change it in Settings › Updates."],
+    ["new", "refresh", "Atualização automática", "O Lurk se atualiza sozinho.", "E você escolhe se quer ver as novidades depois.", "Auto update", "Lurk updates itself.", "And you choose whether to see what's new after."],
   ] },
 ];
 const { Webpack, Patcher, React, Components, UI, DOM, ContextMenu, Logger } = new BdApi(PLUGIN);
@@ -552,17 +534,42 @@ function changesSince(from) {
   return CHANGELOG.filter((c) => !from || cmpVer(c.version, from) > 0);
 }
 function showChangelog(from) {
+  if (!changesSince(from).length) return;
+  openApp([{ type: "changelog", from }]);
+}
+const CL_KINDS = [
+  ["new", () => L("Novo", "New"), (n) => L(`${n} ${plural(n, "novidade", "novidades")}`, `${n} new`)],
+  ["improved", () => L("Melhorado", "Improved"), (n) => L(`${n} ${plural(n, "melhoria", "melhorias")}`, `${n} ${plural(n, "improvement", "improvements")}`)],
+  ["fixed", () => L("Corrigido", "Fixed"), (n) => L(`${n} ${plural(n, "correção", "correções")}`, `${n} ${plural(n, "fix", "fixes")}`)],
+];
+function ChangelogItem({ it }) {
+  const [open, setOpen] = React.useState(false);
+  const [k, icon, tp, dp, xp, te, de, xe] = it;
+  return h("button", { className: `dmtt-cl-it is-${k} ${open ? "is-open" : ""}`, "aria-expanded": open, onClick: () => setOpen(!open) },
+    h("span", { className: "dmtt-cl-ic" }, h(SIcon, { d: SI[icon] || SI.sparkle, size: 16 })),
+    h("span", { className: "dmtt-cl-tx" },
+      h("span", { className: "dmtt-cl-t1" }, L(tp, te)),
+      h("span", { className: "dmtt-cl-t2" }, L(dp, de)),
+      open ? h("span", { className: "dmtt-cl-x" }, L(xp, xe)) : null),
+    h("span", { className: "dmtt-cl-chev" }, h(Icon, { d: ICON_CHEVRON, size: 14 })));
+}
+function ChangelogScreen({ from }) {
+  const nav = useNav();
   const list = changesSince(from);
-  if (!list.length) return;
-  const TITLES = { new: L("Novidades", "New"), improved: L("Melhorias", "Improved"), fixed: L("Correções", "Fixed") };
-  const TYPES = { new: "added", improved: "improved", fixed: "fixed" };
-  const groups = ["new", "improved", "fixed"].map((t) => ({ t, items: list.flatMap((c) => c.items.filter((i) => i[0] === t).map((i) => L(i[1], i[2]))) })).filter((g) => g.items.length);
-  if (typeof UI.showChangelogModal === "function") {
-    safe(() => UI.showChangelogModal({ title: "Lurk", subtitle: `${L("Versão", "Version")} ${VERSION}`, changes: groups.map((g) => ({ title: TITLES[g.t], type: TYPES[g.t], items: g.items })) }));
-    return;
-  }
-  UI.showConfirmationModal(`Lurk ${VERSION}`, h("div", { className: "dmtt-changelog" }, groups.map((g) => h("div", { key: g.t },
-    h("h3", null, TITLES[g.t]), h("ul", null, g.items.map((x, i) => h("li", { key: i }, x)))))), { confirmText: "OK", cancelText: null });
+  if (!list.length) return h(Empty, { icon: "sparkle", title: L("Nada de novo", "Nothing new") });
+  const items = list.flatMap((c) => c.items);
+  const groups = CL_KINDS.map(([k, title, count]) => ({ k, title, count, items: items.filter((i) => i[0] === k) })).filter((g) => g.items.length);
+  const vs = list.map((c) => c.version);
+  const ver = vs.length > 1 ? L(`Versões ${vs[vs.length - 1]} a ${vs[0]}`, `Versions ${vs[vs.length - 1]} to ${vs[0]}`) : `${L("Versão", "Version")} ${vs[0]}`;
+  return h("div", { className: "dmtt-cl" },
+    h("div", { className: "dmtt-cl-hd" },
+      h("span", { className: "dmtt-cl-logo" }, h(SIcon, { d: LURK_ICON(), size: 20 })),
+      h("span", null, h("span", { className: "dmtt-cl-title" }, L("Novidades do Lurk", "What's new in Lurk")), h("span", { className: "dmtt-cl-ver" }, ver))),
+    h("div", { className: "dmtt-cl-sum" }, groups.map((g) => h("span", { key: g.k, className: `dmtt-cl-pill is-${g.k}` }, g.count(g.items.length)))),
+    groups.map((g) => h("div", { key: g.k, className: "dmtt-cl-sec" },
+      h("div", { className: `dmtt-cl-sh is-${g.k}` }, g.title()),
+      g.items.map((it, i) => h(ChangelogItem, { key: i, it })))),
+    h("div", { className: "dmtt-cl-ft" }, h("button", { className: "dmtt-cl-ok", onClick: () => (nav.stack.length > 1 ? nav.pop() : closeApp()) }, L("Entendi", "Got it"))));
 }
 
 function afterUpdateCheck() {
@@ -4733,6 +4740,9 @@ const ICON_CHECK = "M20.7 6.3a1 1 0 0 1 0 1.4l-10 10a1 1 0 0 1-1.4 0l-5-5a1 1 0 
 
 
 const SI = {
+  phone: "M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.13.96.36 1.9.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.91.34 1.85.57 2.81.7A2 2 0 0 1 22 16.92z",
+  bolt: "M13 2 3 14h9l-1 8 10-12h-9l1-8z",
+  status: "M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20zM12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8z",
   group: "M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM23 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75",
   keyboard: "M4 6h16a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2zM6 10h.01M10 10h.01M14 10h.01M18 10h.01M8 14h8",
   at: "M16 12a4 4 0 1 1-8 0 4 4 0 0 1 8 0zM16 12v1.5a2.5 2.5 0 0 0 5 0V12a9 9 0 1 0-3.5 7.1",
@@ -5048,6 +5058,13 @@ function App({ initial, onClose }) {
     }
     fit();
     if (dialog) {
+      const d0 = dialog.getBoundingClientRect(), r0 = el.getBoundingClientRect();
+      const hd = Math.round((r0.left - d0.left) - (d0.right - r0.right));
+      if (Math.abs(hd) > 1 && Math.abs(hd) < 40) {
+        const cs = getComputedStyle(el);
+        if (hd > 0) el.style.marginRight = `${(parseFloat(cs.marginRight) || 0) + hd}px`;
+        else el.style.marginLeft = `${(parseFloat(cs.marginLeft) || 0) - hd}px`;
+      }
       el.style.marginTop = "0px";
       fit();
       const d = dialog.getBoundingClientRect(), r = el.getBoundingClientRect();
@@ -5112,6 +5129,7 @@ function ScreenRouter({ s }) {
     case "alerts": return h(AlertsScreen);
     case "guildFriends": return s.guildId ? h(GuildFriendsList, { guildId: s.guildId }) : h(GuildFriendsScreen);
     case "welcome": return h(WelcomeScreen);
+    case "changelog": return h(ChangelogScreen, { from: s.from });
     default: return null;
   }
 }
@@ -7789,6 +7807,7 @@ function SoundExtras() {
     h("div", { className: "dmtt-center" }, h("button", { className: "dmtt-btn-primary", onClick: playSound }, h(SIcon, { d: SI.speaker, size: 15 }), L("Testar som", "Test sound"))));
 }
 function UpdateSection() {
+  const nav = useNav();
   const [, force] = React.useState(0);
   React.useEffect(() => updateBus.sub(() => force((n) => n + 1)), []);
   const status = updater.checking ? L("Procurando…", "Checking…")
@@ -7799,7 +7818,7 @@ function UpdateSection() {
     h(Group, { footer: updater.lastCheck ? L(`Última busca: ${relTime(updater.lastCheck)}`, `Last checked: ${relTime(updater.lastCheck)}`) : null },
       h(NavRow, { title: L(`Versão instalada: ${VERSION}`, `Installed version: ${VERSION}`), detail: status }),
       h(NavRow, { title: L("Procurar atualização agora", "Check for updates now"), onClick: () => checkForUpdate(true) }),
-      h(NavRow, { title: L("Ver novidades desta versão", "See what's new in this version"), onClick: () => showChangelog(CHANGELOG[1]?.version || null) }),
+      h(NavRow, { title: L("Ver novidades desta versão", "See what's new in this version"), onClick: () => nav.push({ type: "changelog", from: CHANGELOG[1]?.version || null }) }),
       h(NavRow, { title: L("Página do Lurk no GitHub", "Lurk on GitHub"), onClick: () => window.open(`https://github.com/${REPO}`, "_blank") })));
 }
 function BackupSection() {
@@ -8276,6 +8295,33 @@ button.dmtt-row:active { background: var(--background-modifier-active, rgba(255,
 .dmtt-used-ico { display: inline-flex; color: var(--c-muted); }
 .dmtt-used-ico.dmtt-flag-streamed { color: #9b84ee; }
 .dmtt-used-ico.dmtt-flag-video { color: #3ba55c; }
+.dmtt-cl { display: flex; flex-direction: column; padding: 0 4px; }
+.dmtt-cl-hd { display: flex; align-items: center; gap: 12px; padding: 4px 4px 12px; }
+.dmtt-cl-hd > span:last-child { display: flex; flex-direction: column; min-width: 0; }
+.dmtt-cl-logo { width: 40px; height: 40px; border-radius: 12px; background: #5865f2; color: #fff; display: flex; align-items: center; justify-content: center; flex: none; }
+.dmtt-cl-title { font-size: 18px; font-weight: 700; color: var(--c-strong); }
+.dmtt-cl-ver { font-size: 12px; color: var(--c-muted); }
+.dmtt-cl-sum { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 4px 8px; }
+.dmtt-cl-pill { font-size: 11.5px; line-height: 20px; padding: 0 9px; border-radius: 99px; }
+.dmtt-cl .is-new { --cl: #5ccc7f; --cl-bg: rgba(35,165,90,.15); }
+.dmtt-cl .is-improved { --cl: #a5b0ff; --cl-bg: rgba(88,101,242,.18); }
+.dmtt-cl .is-fixed { --cl: #f4a3a3; --cl-bg: rgba(242,139,139,.15); }
+.dmtt-cl-pill { background: var(--cl-bg); color: var(--cl); }
+.dmtt-cl-sec { display: flex; flex-direction: column; padding-bottom: 4px; }
+.dmtt-cl-sh { display: flex; align-items: center; gap: 8px; font-size: 11px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--cl); padding: 10px 4px 6px; }
+.dmtt-cl-sh::after { content: ""; flex: 1; height: 1px; background: var(--background-modifier-accent, rgba(255,255,255,.08)); }
+.dmtt-cl-it { display: grid; grid-template-columns: 30px minmax(0,1fr) 14px; column-gap: 10px; align-items: start; width: 100%; padding: 7px 6px; border: 0; border-radius: 8px; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.dmtt-cl-it:hover { background: var(--c-hover, rgba(255,255,255,.04)); }
+.dmtt-cl-ic { width: 30px; height: 30px; border-radius: 8px; display: flex; align-items: center; justify-content: center; background: var(--cl-bg); color: var(--cl); }
+.dmtt-cl-tx { display: flex; flex-direction: column; min-width: 0; }
+.dmtt-cl-t1 { font-size: 13.5px; font-weight: 600; color: var(--c-strong); line-height: 1.3; }
+.dmtt-cl-t2 { font-size: 12.5px; color: var(--c-muted); line-height: 1.4; margin-top: 1px; }
+.dmtt-cl-x { font-size: 12.5px; color: var(--c-text); line-height: 1.45; margin-top: 7px; padding: 7px 10px; border-radius: 6px; background: var(--c-fill); border-left: 2px solid var(--cl); }
+.dmtt-cl-chev { align-self: center; color: var(--c-muted); display: flex; transform: rotate(90deg); transition: transform .15s; }
+.dmtt-cl-it.is-open .dmtt-cl-chev { transform: rotate(-90deg); }
+.dmtt-cl-ft { display: flex; justify-content: flex-end; padding: 12px 4px 4px; }
+.dmtt-cl-ok { background: #5865f2; color: #fff; border: 0; border-radius: 6px; padding: 7px 18px; font-size: 13px; font-weight: 500; cursor: pointer; }
+.dmtt-cl-ok:hover { background: #4752c4; }
 .dmtt-ss { display: grid !important; grid-template-columns: 32px minmax(0,1fr) 64px; column-gap: 12px; align-items: center; text-align: left; width: 100%; }
 .dmtt-ss-av { position: relative; width: 32px; height: 32px; }
 .dmtt-ss-badge { position: absolute; right: -2px; bottom: -2px; width: 11px; height: 11px; border-radius: 50%; border: 2.5px solid var(--c-fill); }
