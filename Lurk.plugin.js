@@ -385,6 +385,7 @@ const DEFAULTS = {
   callMaxSessions: 1000,
   vipRecordDMs: true,
   vipTrackVoice: true,
+  vipStreamShots: true,
   vipSubscribeTyping: true,
   vipLastSeen: true,
   vipLastSeenMode: "offline",
@@ -961,6 +962,8 @@ function deleteUserMedia(uid) {
   if (dir) Files.remove(dir);
   const pm = getProfileMedia();
   if (pm[uid]) { delete pm[uid]; Data.save(k("profileMedia"), pm); }
+  const ss = getStreamShots();
+  if (ss[uid]) { delete ss[uid]; Data.save(k("streamShots"), ss); }
   mediaBus.emit();
 }
 const extOf = (name) => (String(name || "").match(/\.([a-z0-9]{1,5})(?:$|\?)/i)?.[1] || "").toLowerCase();
@@ -2282,9 +2285,99 @@ function saveLiveVoiceSoon() {
   if (liveVoiceTimer) return;
   liveVoiceTimer = setTimeout(() => safe(saveLiveVoice), 3000);
 }
+const STREAM_SUB = "Transmissões";
+const STREAM_MAX = 600;
+const getStreamShots = () => Data.load(k("streamShots")) || {};
+const streamState = { blockedUntil: 0, last: new Map(), busy: false, status: null };
+const streamBus = createBus();
+function streamKeyOf(v) {
+  if (!v?.channelId || !v?.userId) return null;
+  return v.guildId ? `guild:${v.guildId}:${v.channelId}:${v.userId}` : `call:${v.channelId}:${v.userId}`;
+}
+function bytesSig(b) {
+  let x = 2166136261 >>> 0;
+  const step = Math.max(1, Math.floor(b.length / 4096));
+  for (let i = 0; i < b.length; i += step) x = Math.imul(x ^ b[i], 16777619) >>> 0;
+  return `${b.length}:${x.toString(36)}`;
+}
+async function captureStream(v) {
+  const key = streamKeyOf(v);
+  if (!key || !RestAPI?.get) return;
+  let res;
+  try {
+    res = await RestAPI.get({ url: `/streams/${encodeURIComponent(key)}/preview`, query: { version: Date.now() }, oldFormErrors: true });
+  } catch (e) {
+    const st = Number(e?.status) || 0;
+    if (st === 403 || st === 451 || st === 401) { streamState.blockedUntil = Date.now() + 6 * 3600000; streamState.status = { ok: false, at: Date.now(), code: st }; streamBus.emit(); }
+    return;
+  }
+  const url = res?.body?.url;
+  if (!url) return;
+  const bytes = await fetchBytes(url, 20 * 1048576).catch(() => null);
+  if (!bytes?.length) return;
+  streamState.status = { ok: true, at: Date.now() };
+  const sig = bytesSig(bytes);
+  const prev = streamState.last.get(v.userId);
+  const all = getStreamShots();
+  const list = all[v.userId] || [];
+  if (prev === sig || list[0]?.sig === sig) { streamState.last.set(v.userId, sig); return; }
+  const dir = findUserDir(v.userId, true);
+  const sub = Files.join(dir, STREAM_SUB);
+  if (!Files.exists(sub)) Files.mkdir(sub);
+  const at = Date.now();
+  const d = new Date(at);
+  const pad = (n) => String(n).padStart(2, "0");
+  const ext = extOf(url) && IMAGE_EXT.includes(extOf(url)) ? extOf(url) : "jpg";
+  const file = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}_${pad(d.getHours())}-${pad(d.getMinutes())}-${pad(d.getSeconds())}.${ext}`;
+  await Files.write(Files.join(sub, file), bytes);
+  streamState.last.set(v.userId, sig);
+  list.unshift({ at, file: `${STREAM_SUB}/${file}`, sig, channelId: v.channelId, guildId: v.guildId || null, joinedAt: v.joinedAt });
+  for (const old of list.splice(STREAM_MAX)) safe(() => { const f = mediaFilePath(v.userId, old.file); if (f) Files.remove(f); });
+  all[v.userId] = list;
+  Data.save(k("streamShots"), all);
+  mediaBus.emit();
+  streamBus.emit();
+}
+async function streamTick() {
+  const s = getSettings();
+  if (!s.vipStreamShots || !s.mediaSave || streamState.busy || Date.now() < streamState.blockedUntil) return;
+  const live = [...vipVoice.values()].filter((v) => v?.now?.streamed && isVip(v.userId));
+  if (!live.length) return;
+  streamState.busy = true;
+  try { for (const v of live) await captureStream(v).catch(() => {}); } finally { streamState.busy = false; }
+}
+function streamShotsOf(uid, from, to) {
+  const list = (getStreamShots()[uid] || []).filter((x) => mediaFilePath(uid, x.file));
+  return from ? list.filter((x) => x.at >= from && (!to || x.at <= to + 60000)) : list;
+}
+function StreamPreview({ v }) {
+  useBus(streamBus, mediaBus);
+  useTicker(30000);
+  const shot = streamShotsOf(v.userId, v.joinedAt)[0];
+  const full = shot ? mediaFilePath(v.userId, shot.file) : null;
+  const url = useLocalUrl(full);
+  if (!v.now?.streamed) return null;
+  const blocked = !shot && streamState.status && !streamState.status.ok;
+  return h("div", { className: "dmtt-sprev" },
+    url ? h("button", { className: "dmtt-sprev-img", onClick: () => openViewer({ uid: v.userId, a: { name: L("Transmissão", "Stream"), local: shot.file, type: "image/jpeg" }, kind: "image", full, name: L("Transmissão", "Stream") }) }, h("img", { src: url, alt: "" }), h("span", { className: "dmtt-sprev-live" }, L("AO VIVO", "LIVE")))
+      : h("div", { className: "dmtt-sprev-empty" }, h(SIcon, { d: SI.button, size: 18 }), h("span", null, blocked ? L("Prévia indisponível na sua região", "Preview unavailable in your region") : L("Aguardando a prévia da transmissão", "Waiting for the stream preview"))),
+    shot ? h("div", { className: "dmtt-sprev-meta" }, L(`Prévia de ${fmtHM(shot.at)} · atualiza sozinha`, `Preview from ${fmtHM(shot.at)} · updates on its own`)) : null);
+}
+function StreamShotsStrip({ v }) {
+  useBus(mediaBus);
+  const shots = streamShotsOf(v.userId, v.joinedAt, v.leftAt);
+  if (!shots.length) return null;
+  return h(React.Fragment, null,
+    h("div", { className: "dmtt-mini-h" }, L(`Capturas da transmissão · ${shots.length}`, `Stream captures · ${shots.length}`)),
+    h("div", { className: "dmtt-gallery dmtt-sprev-strip" }, shots.slice(0, 12).map((x) => h(MediaThumb, { key: x.file, uid: v.userId, a: { name: `${L("Transmissão", "Stream")} ${fmtHM(x.at)}`, local: x.file, type: "image/jpeg" } }))));
+}
+let streamBeat = null;
 function startLiveVoiceBeat() {
   clearInterval(liveVoiceBeat);
   liveVoiceBeat = setInterval(() => { if (vipVoice.size) safe(saveLiveVoice); }, 30000);
+  clearInterval(streamBeat);
+  streamBeat = setInterval(() => { streamTick().catch(() => {}); }, 60000);
+  setTimeout(() => { streamTick().catch(() => {}); }, 8000);
 }
 function dropCutRecord(userId, joinedAt) {
   const d = loadVip();
@@ -6935,6 +7028,8 @@ function VoiceDetail({ v, live, vipId }) {
     return joinNodes([L(`${n} ${plural(n, "call", "calls")} com ${nameOf(vipId, getVipList()[vipId] || {})}`, `${n} ${plural(n, "call", "calls")} with ${nameOf(vipId, getVipList()[vipId] || {})}`), wasInPrev(pid) ? h("span", { className: "dmtt-vprev" }, L("também na última call", "also in the last call")) : null]);
   };
   return h("div", { className: "dmtt-sub dmtt-vdetail" },
+    live && vipId ? h(StreamPreview, { v }) : null,
+    !live && vipId ? h(StreamShotsStrip, { v }) : null,
     h("div", { className: "dmtt-mini-h" }, live ? L(`Na call · ${inNow || total}`, `In the call · ${inNow || total}`) : L(`Quem estava · ${total}`, `Who was there · ${total}`)),
     live && !isLiveGuild(v.guildId) ? h("div", { className: "dmtt-muted dmtt-small dmtt-vlimit" }, L("Você não está com esse servidor aberto, então o Discord só manda as mudanças dessa call de tempos em tempos. Abrir o servidor deixa tudo ao vivo.", "You don't have this server open, so Discord only sends this call's changes every so often. Opening the server makes it live.")) : null,
     limit ? h("div", { className: "dmtt-muted dmtt-small dmtt-vlimit" }, live ? L(`${inNow || total} de ${limit} lugares ocupados`, `${inNow || total} of ${limit} spots taken`) : L(`Limite da call: ${limit} ${plural(limit, "pessoa", "pessoas")}`, `Call limit: ${limit} ${plural(limit, "person", "people")}`)) : null,
@@ -7253,6 +7348,7 @@ function galleryItems(uid) {
       items.push({ key: `${field}:${e.file}`, kind: "profile", at: e.at || Files.stat(mediaFilePath(uid, e.file))?.at || 0, a: { name: field === "banner" ? "Banner" : L("Foto de perfil", "Avatar"), local: e.file, type: `image/${extOf(e.file) || "png"}` } });
     }
   }
+  for (const x of streamShotsOf(uid)) items.push({ key: `stream:${x.file}`, kind: "stream", at: x.at, a: { name: `${L("Transmissão", "Stream")} ${fmtHM(x.at)}`, local: x.file, type: "image/jpeg" } });
   for (const m of loadVip().messages) {
     if (m.userId !== uid) continue;
     (m.attachments || []).forEach((a, i) => {
@@ -7273,6 +7369,7 @@ function VipGalleryScreen({ userId: id }) {
   const count = (k2) => all.filter((x) => x.kind === k2).length;
   const list = filter === "all" ? all : all.filter((x) => x.kind === filter);
   const opts = [["all", L("Tudo", "All"), all.length || null], ["profile", L("Perfil", "Profile"), count("profile") || null], ["photo", L("Fotos", "Photos"), count("photo") || null], ["video", L("Vídeos", "Videos"), count("video") || null]];
+  if (count("stream")) opts.push(["stream", L("Transmissões", "Streams"), count("stream")]);
   if (count("file")) opts.push(["file", L("Arquivos", "Files"), count("file")]);
   return h(React.Fragment, null,
     h(LargeTitle, { title: L("Galeria", "Gallery"), subtitle: nameOf(id, entry) }),
@@ -7683,7 +7780,7 @@ function settingsPages() {
           { ...sw("vipLastSeenDMs", L("Na lista de mensagens diretas", "In the direct messages list")), after: () => syncDOM() },
           { ...sw("vipLastSeenHeader", L("No topo da conversa aberta", "At the top of the open conversation")), after: () => syncDOM() },
           { ...sw("vipLastSeenMembers", L("Na lista de membros dos servidores", "In server member lists")), after: () => syncDOM() }] },
-        { title: "Calls", items: [sw("vipTrackVoice", L("Registrar calls dos VIPs", "Log VIP calls"), L("Canal, quem estava, quanto tempo, mute e transmissão.", "Channel, who was there, how long, mute and screen share."))] },
+        { title: "Calls", items: [sw("vipTrackVoice", L("Registrar calls dos VIPs", "Log VIP calls"), L("Canal, quem estava, quanto tempo, mute e transmissão.", "Channel, who was there, how long, mute and screen share.")), sw("vipStreamShots", L("Salvar prévias das transmissões", "Save stream previews"), L("Guarda na galeria as prévias que o Discord gera enquanto o VIP transmite. Só funciona onde o Discord libera a prévia pra sua conta.", "Keeps the previews Discord makes while a VIP streams in the gallery. Only works where Discord offers previews to your account."))] },
       ], custom: () => h(VipAddById, null) },
     { id: "calls", title: NAMES.calls(), icon: "headset", color: "#bf5af2",
       sections: [
@@ -8295,6 +8392,13 @@ button.dmtt-row:active { background: var(--background-modifier-active, rgba(255,
 .dmtt-used-ico { display: inline-flex; color: var(--c-muted); }
 .dmtt-used-ico.dmtt-flag-streamed { color: #9b84ee; }
 .dmtt-used-ico.dmtt-flag-video { color: #3ba55c; }
+.dmtt-sprev { display: flex; flex-direction: column; gap: 6px; margin-bottom: 10px; }
+.dmtt-sprev-img { position: relative; display: block; width: 100%; padding: 0; border: 0; border-radius: 10px; overflow: hidden; background: #000; cursor: zoom-in; aspect-ratio: 16 / 9; }
+.dmtt-sprev-img img { width: 100%; height: 100%; object-fit: contain; display: block; }
+.dmtt-sprev-live { position: absolute; left: 8px; top: 8px; background: #f23f42; color: #fff; font-size: 10.5px; font-weight: 700; letter-spacing: .04em; padding: 1px 6px; border-radius: 4px; }
+.dmtt-sprev-empty { display: flex; align-items: center; justify-content: center; gap: 8px; aspect-ratio: 16 / 9; border-radius: 10px; background: var(--c-fill); color: var(--c-muted); font-size: 12.5px; text-align: center; padding: 0 16px; }
+.dmtt-sprev-meta { font-size: 11.5px; color: var(--c-muted); }
+.dmtt-sprev-strip { margin-bottom: 10px; }
 .dmtt-cl { display: flex; flex-direction: column; padding: 0 4px; }
 .dmtt-cl-hd { display: flex; align-items: center; gap: 12px; padding: 4px 4px 12px; }
 .dmtt-cl-hd > span:last-child { display: flex; flex-direction: column; min-width: 0; }
@@ -8910,6 +9014,7 @@ module.exports = class Lurk {
     flashWatch.clear();
     safe(saveLiveVoice);
     clearInterval(liveVoiceBeat);
+    clearInterval(streamBeat);
     clearTimeout(liveVoiceTimer);
     liveVoiceTimer = null;
     for (const id of [...vipVoice.keys()]) safe(() => closeVoice(id, true));
