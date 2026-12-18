@@ -2685,7 +2685,7 @@ function ActivityFeed() {
   const all = loadVip().acts.filter((s) => ids.includes(s.userId) && (who === "all" || s.userId === who));
   const items = (kind === "all" ? all : all.filter((s) => (kind === "other" ? s.kind !== "game" && s.kind !== "music" : s.kind === kind))).sort((a, b) => b.startedAt - a.startedAt);
   const seen = seenSnap("vipHist:acts");
-  if (!actOn() && !all.length) return h(Empty, { icon: "sparkle", title: L("Nenhum VIP com atividades ligadas", "No VIP has activities on") }, L("Ligue no perfil do VIP, em Avisar quando › Registrar atividades.", "Turn it on in the VIP's profile, under Notify me when › Log activities."));
+  if (!actOn() && !all.length) return h(Empty, { icon: "sparkle", title: L("Nenhum VIP com atividades ligadas", "No VIP has activities on") }, L("Ligue no perfil do VIP, em Registrar atividades, logo abaixo de Avisar quando.", "Turn it on in the VIP's profile, under Log activities, right below Notify me when."));
   const filter = ids.length <= 4
     ? h(Chips, { label: L("Pessoa", "Person"), value: who, onChange: setWho, options: [["all", L("Todos", "Everyone")], ...ids.map((id) => [id, nameOf(id, list[id])])] })
     : h("div", { className: "dmtt-row2" }, h("select", { className: "dmtt-select dmtt-select-wide", value: who, onChange: (e) => setWho(e.target.value) }, h("option", { value: "all" }, L("Todos os VIPs", "All VIPs")), ids.map((id) => h("option", { key: id, value: id }, nameOf(id, list[id])))));
@@ -7564,7 +7564,6 @@ function VipAlerts({ id, toggles }) {
   const watching = watch === id;
   const other = watch && watch !== id && isVip(watch) ? nameOf(watch, getVipList()[watch] || {}) : null;
   const me = nameOf(id, getVipList()[id] || {});
-  const setActs = (v) => { setVip(id, { trackActivity: !!v }); if (v) setTimeout(() => { safe(() => actBeatTick()); syncOutbox(id).catch(() => {}); }, 300); };
   const setFlag = (f, v) => { setVip(id, { [f]: v }); if (f === "notifyServers" && v) Scheduler.once("serversNow", 5000, () => checkServers()); };
   const toggleWatch = (v) => {
     if (v && other) return UI.showConfirmationModal(L("Monitorar perfil", "Watch profile"), L(`Só dá pra monitorar uma pessoa por vez. Trocar ${other} por ${me}?`, `You can only watch one person at a time. Switch from ${other} to ${me}?`), { confirmText: L("Trocar", "Switch"), cancelText: L("Cancelar", "Cancel"), onConfirm: () => setProfileWatch(id) });
@@ -7588,10 +7587,17 @@ function VipAlerts({ id, toggles }) {
       h(Switch, { checked: true, onChange: () => toggleCallWith(id, pid), label: L(`Em call com ${nameOf(pid, x)}`, `In a call with ${nameOf(pid, x)}`) }))) : null,
     open ? h("div", { key: "watch", className: "dmtt-row", style: { cursor: "pointer" }, onClick: () => toggleWatch(!watching) },
       h("span", { className: "dmtt-row-main" }, h("span", { className: "dmtt-row-title" }, L("Monitorar perfil", "Watch profile")), h("span", { className: "dmtt-row-sub" }, L("Contas conectadas, bio, pronomes e banner. Uma pessoa por vez.", "Connected accounts, bio, pronouns and banner. One person at a time."))),
-      h(Switch, { checked: watching, onChange: toggleWatch, label: L("Monitorar perfil", "Watch profile") })) : null,
-    open ? h("div", { key: "acts", className: "dmtt-row", style: { cursor: "pointer" }, onClick: () => setActs(!actOnFor(id)) },
-      h("span", { className: "dmtt-row-main" }, h("span", { className: "dmtt-row-title" }, L("Registrar atividades", "Log activities")), h("span", { className: "dmtt-row-sub" }, L("Jogos, músicas e o que aparecer em Atividade no perfil. Fica na aba Atividade do Feed VIP.", "Games, music and anything under Activity on the profile. Shows in the Feed VIP's Activity tab."))),
-      h(Switch, { checked: actOnFor(id), onChange: (v) => setActs(v), label: L("Registrar atividades", "Log activities") })) : null);
+      h(Switch, { checked: watching, onChange: toggleWatch, label: L("Monitorar perfil", "Watch profile") })) : null);
+}
+function VipActivityToggle({ id }) {
+  useBus(vipBus);
+  const on = actOnFor(id);
+  const setActs = (v) => { setVip(id, { trackActivity: !!v }); if (v) setTimeout(() => { safe(() => actBeatTick()); syncOutbox(id).catch(() => {}); }, 300); };
+  return h(Group, { footer: on ? L("Aparece na aba Atividade do Feed VIP. O Lurk também confere a atividade recente do perfil pra guardar o que a pessoa remover.", "Shows in the Feed VIP's Activity tab. Lurk also checks the profile's recent activity to keep what the person removes.") : null },
+    h("div", { className: "dmtt-row", style: { cursor: "pointer" }, onClick: () => setActs(!on) },
+      h(IconTile, { name: "sparkle", color: "#5865f2", size: 26 }),
+      h("span", { className: "dmtt-row-main" }, h("span", { className: "dmtt-row-title" }, L("Registrar atividades", "Log activities")), h("span", { className: "dmtt-row-sub" }, L("Jogos, músicas e o que aparecer em Atividade no perfil", "Games, music and anything under Activity on the profile"))),
+      h(Switch, { checked: on, onChange: (v) => setActs(v), label: L("Registrar atividades", "Log activities") })));
 }
 const WEEKDAYS = () => L(["Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom"], ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]);
 function FrequencyMap({ id }) {
@@ -8004,6 +8010,7 @@ function VipPersonScreen({ userId: id }) {
       h(ActionButton, { icon: h(SIcon, { d: SI.trash, size: 18 }), label: L("Remover", "Remove"), tone: "danger", onClick: () => confirmRemoveVip(id, () => nav.pop()) })),
     h(Stats, { items: [[(() => { const ms = onlineMs(id, d.events, startOfDay(Date.now())); return ms >= 60000 ? fmtDur(ms) : L("0 min", "0 min"); })(), L("online hoje", "online today")], [mine.filter((m) => m.deletedAt).length, L("apagadas", "deleted")], [invis, L("invisível hoje", "invisible today")], [(d.voice || []).filter((v) => v.userId === id).length, "calls"]] }),
     h(VipAlerts, { id, toggles }),
+    h(VipActivityToggle, { id }),
     h(Segmented, { value: tab, onChange: setTab, options: [["day", L("Dia", "Day")], topt("activity", L("Status", "Status")), topt("messages", L("Mensagens", "Messages")), topt("voice", vipVoice.has(id) ? "Calls ●" : "Calls"), topt("profile", L("Perfil", "Profile")), ["typing", L("Digitou", "Typed")]] }),
     tab === "day" ? h(VipDay, { id })
       : tab === "profile" ? h(ProfileFeed, { userId: id })
@@ -8156,7 +8163,7 @@ function settingsPages() {
           { ...sw("vipLastSeenHeader", L("No topo da conversa aberta", "At the top of the open conversation")), after: () => syncDOM() },
           { ...sw("vipLastSeenMembers", L("Na lista de membros dos servidores", "In server member lists")), after: () => syncDOM() }] },
         { title: "Calls", items: [sw("vipTrackVoice", L("Registrar calls dos VIPs", "Log VIP calls"), L("Canal, quem estava, quanto tempo, mute e transmissão.", "Channel, who was there, how long, mute and screen share.")), sw("vipStreamShots", L("Salvar prévias das transmissões", "Save stream previews"), L("Guarda na galeria as prévias que o Discord gera enquanto o VIP transmite. Só funciona onde o Discord libera a prévia pra sua conta.", "Keeps the previews Discord makes while a VIP streams in the gallery. Only works where Discord offers previews to your account."))] },
-        { title: L("Atividades", "Activities"), footer: L("Liga por VIP, no perfil dele em Avisar quando › Registrar atividades. Aqui você escolhe o que entra.", "Turn it on per VIP, in their profile under Notify me when › Log activities. Here you pick what's logged."), items: [
+        { title: L("Atividades", "Activities"), footer: L("Liga por VIP, no perfil dele em Registrar atividades. Aqui você escolhe o que entra.", "Turn it on per VIP, in their profile under Log activities. Here you pick what's logged."), items: [
           sw("vipActGames", L("Jogos", "Games")),
           sw("vipActMusic", L("Músicas", "Music")),
           sw("vipActOther", L("Outros (assistindo, transmitindo)", "Other (watching, streaming)")),
