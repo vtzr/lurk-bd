@@ -53,6 +53,7 @@ const UPDATE_KEYS = [
 
 const CHANGELOG = [
   { version: "2.19.0", items: [
+    ["fixed", "Lista VIP: se o VIP estiver em call e você reiniciar ou fechar o Discord, a contagem não zera mais. O Lurk guarda quando ele entrou e a sessão da call, e ao abrir de novo confere se ele continua na mesma. Se continuar, segue contando desde a entrada. Se ele saiu enquanto o Discord estava fechado, a call antiga é fechada com o último horário em que o Lurk ainda viu ele lá.", "VIP list: if a VIP is in a call and you restart or close Discord, the timer no longer resets. Lurk saves when they joined and the call session, and when it opens again it checks whether they're still in the same one. If so, it keeps counting from when they joined. If they left while Discord was closed, the old call is closed at the last time Lurk still saw them there."],
     ["improved", "Solicitações: a bolinha do botão agora muda de cor conforme a última novidade que você ainda não viu. Verde quando é um pedido de amizade ou um contato novo, e vermelha quando alguém desfez a amizade, desistiu do pedido ou recusou o seu. O número continua contando tudo até você abrir.", "Requests: the button's dot now changes color based on the latest thing you haven't seen. Green for a friend request or a new contact, and red when someone unfriended you, gave up on their request or declined yours. The number still counts everything until you open it."],
     ["fixed", "Lista VIP: ao recarregar o Discord (Ctrl+R), o Lurk não registra mais mudanças falsas de nome, @ ou foto. O Discord mostra primeiro uma cópia antiga do perfil, e o Lurk anotava isso como mudança. Agora ele confirma o perfil atual direto com o Discord antes de registrar. As mudanças falsas que já tinham sido registradas foram removidas.", "VIP list: reloading Discord (Ctrl+R) no longer logs fake name, username or avatar changes. Discord shows an old copy of the profile first, and Lurk logged that as a change. Now it checks the current profile with Discord before logging anything. Fake changes already logged were removed."],
     ["new", "Digitação relâmpago: quando alguém aparece digitando só por um instante e manda a mensagem bem depois, sem aparecer digitando de novo, o Lurk avisa. É o sinal de quem esconde a digitação e deixa escapar o primeiro aviso. Quem digita rápido e manda na hora não conta. Dá pra escolher como avisar em Configurações › Avisos.", "Flash typing: when someone shows up typing for just a moment and sends the message much later without showing as typing again, Lurk lets you know. That's the sign of someone hiding their typing whose first signal slipped through. Quick typing followed by an instant send doesn't count. Choose how you're alerted in Settings › Notifications."],
@@ -2252,6 +2253,86 @@ function usersInChannel(channelId) {
   return vals.map((v) => v?.userId).filter(Boolean);
 }
 const RESUME_GAP = 10 * 60000;
+let liveVoiceTimer = null;
+let liveVoiceBeat = null;
+const getLiveVoice = () => Data.load(k("vipVoiceLive")) || {};
+function packVoice(v) {
+  return { ...v, peers: [...(v.peers || [])], peerLog: v.peerLog || {}, events: v.events || [] };
+}
+function saveLiveVoice() {
+  clearTimeout(liveVoiceTimer);
+  liveVoiceTimer = null;
+  const out = {};
+  const now = Date.now();
+  for (const [id, v] of vipVoice) out[id] = { rec: packVoice(v), sessionId: v.sessionId || null, seenAt: now };
+  const prev = getLiveVoice();
+  for (const [id, x] of Object.entries(prev)) if (!out[id] && x.keep) out[id] = x;
+  Data.save(k("vipVoiceLive"), out);
+}
+function saveLiveVoiceSoon() {
+  if (liveVoiceTimer) return;
+  liveVoiceTimer = setTimeout(() => safe(saveLiveVoice), 3000);
+}
+function startLiveVoiceBeat() {
+  clearInterval(liveVoiceBeat);
+  liveVoiceBeat = setInterval(() => { if (vipVoice.size) safe(saveLiveVoice); }, 30000);
+}
+function dropCutRecord(userId, joinedAt) {
+  const d = loadVip();
+  const i = (d.voice || []).findIndex((x) => x.userId === userId && x.joinedAt === joinedAt);
+  if (i < 0) return null;
+  const [rec] = d.voice.splice(i, 1);
+  saveVipSoon("voice");
+  return rec;
+}
+function finalizeLiveVoice(userId, x) {
+  const rec = x?.rec;
+  if (!rec?.joinedAt) return;
+  const d = loadVip();
+  const old = (d.voice || []).find((r) => r.userId === userId && r.joinedAt === rec.joinedAt);
+  const end = Math.max(rec.joinedAt, x.seenAt || rec.joinedAt);
+  if (old) {
+    if (old.cut) { old.leftAt = Math.max(old.leftAt || 0, end); old.approxEnd = true; saveVipSoon("voice"); }
+    return;
+  }
+  const peers = (rec.peers || []).map((id) => {
+    const log = rec.peerLog?.[id] || {};
+    const u = UserStore?.getUser?.(id);
+    return { id, name: nameOf(id), username: u?.username || null, avatarURL: avatarOf(u, id), joinedAt: log.joinedAt || rec.joinedAt, leftAt: log.leftAt || null, already: !!log.already };
+  });
+  const out = { ...rec, peers, leftAt: end, cut: true, approxEnd: true };
+  delete out.peerLog; delete out.now;
+  d.voice = [out, ...(d.voice || [])].sort((a, b) => (b.joinedAt || 0) - (a.joinedAt || 0)).slice(0, limitOf("vipMaxVoice", 50));
+  saveVipSoon("voice");
+}
+function resumeFromLive(userId, vs) {
+  const live = getLiveVoice();
+  const x = live[userId];
+  if (!x?.rec) return null;
+  const rec = x.rec;
+  const sameSession = !!(vs.sessionId && x.sessionId && vs.sessionId === x.sessionId);
+  const recent = Date.now() - (x.seenAt || 0) <= RESUME_GAP;
+  if (rec.channelId !== vs.channelId || !(sameSession || recent)) return null;
+  dropCutRecord(userId, rec.joinedAt);
+  const present = new Set(usersInChannel(vs.channelId).filter((id) => id && id !== userId));
+  const peerLog = { ...(rec.peerLog || {}) };
+  for (const id of rec.peers || []) if (!present.has(id) && !peerLog[id]?.leftAt) peerLog[id] = { ...(peerLog[id] || { joinedAt: rec.joinedAt }), leftAt: x.seenAt || Date.now(), approx: true };
+  for (const id of present) if (!peerLog[id]) peerLog[id] = { joinedAt: Date.now(), leftAt: null, already: true };
+  else if (peerLog[id].leftAt) peerLog[id] = { ...peerLog[id], leftAt: null };
+  const sess = { ...rec, peers: new Set([...(rec.peers || []), ...present]), peerLog, events: rec.events || [], resumedAt: Date.now() };
+  delete sess.leftAt; delete sess.cut;
+  sess.limit = Number(safe(() => ChannelStore?.getChannel?.(vs.channelId)?.userLimit)) || rec.limit || 0;
+  return sess;
+}
+function reconcileLiveVoice() {
+  const live = getLiveVoice();
+  for (const [id, x] of Object.entries(live)) {
+    const cur = vipVoice.get(id);
+    if (cur && cur.joinedAt === x?.rec?.joinedAt) continue;
+    safe(() => finalizeLiveVoice(id, x));
+  }
+  safe(saveLiveVoice);
+}
 function resumeVoice(userId, vs) {
   const d = loadVip();
   const list = d.voice || [];
@@ -2271,13 +2352,15 @@ function resumeVoice(userId, vs) {
   return sess;
 }
 function openVoice(userId, vs, already) {
-  const resumed = already ? resumeVoice(userId, vs) : null;
+  const resumed = already ? (safe(() => resumeFromLive(userId, vs)) || resumeVoice(userId, vs)) : null;
   if (resumed) {
     const n = resumed.events.length;
     applyVoiceFlags(resumed, vs);
     resumed.events.length = n;
+    resumed.sessionId = vs.sessionId || resumed.sessionId || null;
     vipVoice.set(userId, resumed);
     vipBus.emit();
+    saveLiveVoiceSoon();
     return resumed;
   }
   const now = Date.now();
@@ -2293,7 +2376,9 @@ function openVoice(userId, vs, already) {
   applyVoiceFlags(sess, vs);
   sess.events = [];
   sess.initial = { muted: sess.now.muted, deafened: sess.now.deafened, streamed: sess.now.streamed, video: sess.now.video };
+  sess.sessionId = vs.sessionId || null;
   vipVoice.set(userId, sess);
+  saveLiveVoiceSoon();
   vipBus.emit();
   safe(() => updateSnipeBadge());
   return sess;
@@ -2372,6 +2457,7 @@ function closeVoice(userId, cut) {
   });
   delete v.peerLog;
   const rec = { ...v, peers, leftAt: end, cut: !!cut };
+  if (!cut) { const live = getLiveVoice(); if (live[userId]) { delete live[userId]; Data.save(k("vipVoiceLive"), live); } }
   d.voice = [rec, ...(d.voice || [])].slice(0, limitOf("vipMaxVoice", 50));
   saveVipSoon("voice");
   if (!cut) safe(() => startAfterWatch(rec));
@@ -2439,6 +2525,8 @@ function initVoiceFor(id) {
 function initVoice() {
   vipVoice.clear();
   for (const id of Object.keys(getVipList())) initVoiceFor(id);
+  safe(() => reconcileLiveVoice());
+  startLiveVoiceBeat();
 }
 
 function normVS(vs) {
@@ -2453,6 +2541,7 @@ function normVS(vs) {
     mute: !!vs.mute, deaf: !!vs.deaf,
     selfMute: !!pick("selfMute", "self_mute"), selfDeaf: !!pick("selfDeaf", "self_deaf"),
     selfStream: !!pick("selfStream", "self_stream"), selfVideo: !!pick("selfVideo", "self_video"),
+    sessionId: pick("sessionId", "session_id") || null,
   };
 }
 
@@ -2539,6 +2628,7 @@ function processVoiceStates(list) {
   } catch (e) { Logger.error("VOICE", e); }
 }
 function applyVoiceFlags(sess, vs) {
+  if (vipVoice.get(sess.userId) === sess) saveLiveVoiceSoon();
   const prev = sess.now || { muted: false, deafened: false, streamed: false, video: false };
   sess.now = { muted: !!(vs.selfMute || vs.mute), deafened: !!(vs.selfDeaf || vs.deaf), streamed: !!vs.selfStream, video: !!vs.selfVideo };
   for (const f of Object.keys(sess.now)) {
@@ -8540,6 +8630,10 @@ module.exports = class Lurk {
     pendingSent.clear();
     flashWatch.forEach((w) => clearTimeout(w.timer));
     flashWatch.clear();
+    safe(saveLiveVoice);
+    clearInterval(liveVoiceBeat);
+    clearTimeout(liveVoiceTimer);
+    liveVoiceTimer = null;
     for (const id of [...vipVoice.keys()]) safe(() => closeVoice(id, true));
     safe(() => endMyCall(true));
     clearTimeout(mediaLimitTimer); mediaQueue.length = 0; closeViewer();
