@@ -35,7 +35,11 @@ jobs:
           for (const m of s.matchAll(/\{ version: "([\d.]+)", items: \[([\s\S]*?)\] \},/g)) {
             const ver = m[1];
             if (cmp(ver, v) > 0 || (prev && cmp(ver, prev) <= 0) || (!prev && ver !== v)) continue;
-            items.push(...[...m[2].matchAll(/\[\s*"(new|improved|fixed)",\s*"((?:[^"\\]|\\.)*)",\s*"((?:[^"\\]|\\.)*)"\s*\]/g)].map((x) => ({ t: x[1], pt: unq(x[2]), en: unq(x[3]) })));
+            for (const x of m[2].matchAll(/\[\s*"(new|improved|fixed)",((?:\s*"(?:[^"\\]|\\.)*",?)+)\s*\]/g)) {
+              const f = [...x[2].matchAll(/"((?:[^"\\]|\\.)*)"/g)].map((y) => unq(y[1]));
+              if (f.length >= 7) items.push({ t: x[1], pt: "**" + f[1] + "** — " + f[2], en: "**" + f[4] + "** — " + f[5] });
+              else if (f.length >= 2) items.push({ t: x[1], pt: f[0], en: f[1] });
+            }
           }
           const section = (lang) => ["new", "improved", "fixed"].map((t) => {
             const list = items.filter((x) => x.t === t).map((x) => "- " + x[lang]);
