@@ -53,7 +53,6 @@ const UPDATE_KEYS = [
 
 const CHANGELOG = [
   { version: "2.19.0", items: [
-    ["new", "Lista VIP: nas calls, ao lado do nome de cada pessoa aparece um ícone se ela transmitiu a tela ou ligou a câmera em algum momento daquela call, mesmo que já tenha desligado ou saído.", "VIP list: in calls, an icon next to each person's name shows if they shared their screen or turned on their camera at any point in that call, even if they've since turned it off or left."],
     ["improved", "Lista VIP: na call, quem continua lá fica em cima, na ordem de quem está há mais tempo. Quem saiu vai pra baixo, separado em \"Saíram da call\", com quem saiu por último primeiro.", "VIP list: in a call, people still there are on top, longest first. People who left move below, under \"Left the call\", most recent first."],
     ["fixed", "Lista VIP: se o VIP estiver em call e você reiniciar ou fechar o Discord, a contagem não zera mais. O Lurk guarda quando ele entrou e a sessão da call, e ao abrir de novo confere se ele continua na mesma. Se continuar, segue contando desde a entrada. Se ele saiu enquanto o Discord estava fechado, a call antiga é fechada com o último horário em que o Lurk ainda viu ele lá.", "VIP list: if a VIP is in a call and you restart or close Discord, the timer no longer resets. Lurk saves when they joined and the call session, and when it opens again it checks whether they're still in the same one. If so, it keeps counting from when they joined. If they left while Discord was closed, the old call is closed at the last time Lurk still saw them there."],
     ["improved", "Solicitações: a bolinha do botão agora muda de cor conforme a última novidade que você ainda não viu. Verde quando é um pedido de amizade ou um contato novo, e vermelha quando alguém desfez a amizade, desistiu do pedido ou recusou o seu. O número continua contando tudo até você abrir.", "Requests: the button's dot now changes color based on the latest thing you haven't seen. Green for a friend request or a new contact, and red when someone unfriended you, gave up on their request or declined yours. The number still counts everything until you open it."],
@@ -6852,7 +6851,7 @@ function VoiceDetail({ v, live, vipId }) {
     vipId ? h("div", { className: "dmtt-vpeer is-self" },
       h(Avatar, { userId: vipId, size: 26 }),
       h("span", { className: "dmtt-row-main" },
-        h("span", { className: "dmtt-row-title dmtt-small" }, nameOf(vipId, getVipList()[vipId] || {}), vipUser?.username ? h("span", { className: "dmtt-row-user" }, ` @${vipUser.username}`) : null, h(UsedIcons, { used: vipUsed(v) })),
+        h("span", { className: "dmtt-row-title dmtt-small" }, nameOf(vipId, getVipList()[vipId] || {}), vipUser?.username ? h("span", { className: "dmtt-row-user" }, ` @${vipUser.username}`) : null),
         h("span", { className: "dmtt-row-sub" }, joinNodes([v.already ? L("já estava", "already there") : L(`entrou ${fmtHM(v.joinedAt)}`, `joined ${fmtHM(v.joinedAt)}`), live ? L("na call", "in the call") : L(`saiu ${fmtHM(v.leftAt)}`, `left ${fmtHM(v.leftAt)}`)]))),
       h("span", { className: "dmtt-devices" }, shownFlags(vipFlags).map((f) => h(FlagIcon, { key: f, flag: f }))),
       h(VipBadge, { watched: true }),
@@ -6868,7 +6867,7 @@ function VoiceDetail({ v, live, vipId }) {
       return [...sep, h("div", { key: p.id, className: `dmtt-vpeer ${p.leftAt ? "is-gone" : ""}` },
         h(Avatar, { userId: p.id, url: p.avatarURL, size: 26 }),
         h("span", { className: "dmtt-row-main" },
-          h("span", { className: "dmtt-row-title dmtt-small" }, p.name || nameOf(p.id), p.username ? h("span", { className: "dmtt-row-user" }, ` @${p.username}`) : null, h(UsedIcons, { used: usedFlags(p) })),
+          h("span", { className: "dmtt-row-title dmtt-small" }, p.name || nameOf(p.id), p.username ? h("span", { className: "dmtt-row-user" }, ` @${p.username}`) : null),
           range ? h("span", { className: "dmtt-row-sub" }, range) : null,
           vipId ? h("span", { className: "dmtt-row-sub" }, companyLine(p.id)) : null),
         flags ? h("span", { className: "dmtt-devices" }, shownFlags(flags).map((f) => h(FlagIcon, { key: f, flag: f }))) : null,
