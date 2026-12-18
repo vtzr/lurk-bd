@@ -21,7 +21,7 @@ const RELEASE_CHANNEL = (() => {
   } catch { return "stable"; }
 })();
 const SUFFIX = RELEASE_CHANNEL === "stable" ? "" : `_${RELEASE_CHANNEL}`;
-const DATA_FILES = ["Lurk", "LurkVIP", "LurkVIPStatus", "LurkVIPMessages", "LurkVIPCalls", "LurkMentions", "LurkSound", "LurkBackup", "LurkCalls"];
+const DATA_FILES = ["Lurk", "LurkVIP", "LurkVIPStatus", "LurkVIPMessages", "LurkVIPCalls", "LurkVIPActivity", "LurkMentions", "LurkSound", "LurkBackup", "LurkCalls"];
 function seedChannelData() {
   if (!SUFFIX) return;
   try {
@@ -380,6 +380,11 @@ const DEFAULTS = {
   mediaMaxProfileMB: 500,
   datesNotifyAt: "",
   vipMaxEvents: 2000,
+  vipMaxActs: 3000,
+  vipTrackActivity: false,
+  vipActGames: true,
+  vipActMusic: true,
+  vipActOther: true,
   vipMaxVoice: 500,
   mentionMax: 1000,
   callMaxSessions: 1000,
@@ -880,9 +885,9 @@ function toggleVip(id, label) {
 }
 
 const VIP_FILE = "LurkVIP";
-const VIP_FILES = { events: "LurkVIPStatus", messages: "LurkVIPMessages", voice: "LurkVIPCalls" };
-const VIP_PARTS = ["events", "messages", "voice"];
-const vipData = { owner: null, events: [], messages: [], voice: [], timer: null, dirty: new Set() };
+const VIP_FILES = { events: "LurkVIPStatus", messages: "LurkVIPMessages", voice: "LurkVIPCalls", acts: "LurkVIPActivity" };
+const VIP_PARTS = ["events", "messages", "voice", "acts"];
+const vipData = { owner: null, events: [], messages: [], voice: [], acts: [], timer: null, dirty: new Set() };
 const limitOf = (id, min) => Math.max(min, Number(getSettings()[id]) || DEFAULTS[id]);
 function loadVip() {
   if (vipData.owner === myId()) return vipData;
@@ -928,6 +933,7 @@ function deleteVipData(userId) {
   d.events = d.events.filter((e) => e.userId !== userId);
   d.messages = d.messages.filter((m) => m.userId !== userId);
   d.voice = d.voice.filter((v) => v.userId !== userId);
+  d.acts = (d.acts || []).filter((a) => a.userId !== userId);
   saveVipSoon();
   safe(() => deleteUserMedia(userId));
 }
@@ -1388,6 +1394,8 @@ function enforceLimits() {
   const ev = limitOf("vipMaxEvents", 100), vo = limitOf("vipMaxVoice", 50);
   if (d.events.length > ev) { d.events = d.events.slice(0, ev); saveVipSoon("events"); }
   if ((d.voice || []).length > vo) { d.voice = d.voice.slice(0, vo); saveVipSoon("voice"); }
+  const ac = limitOf("vipMaxActs", 200);
+  if ((d.acts || []).length > ac) { d.acts = d.acts.slice(0, ac); saveVipSoon("acts"); }
   enforceMessageLimit();
   const m = loadMentions(), mm = limitOf("mentionMax", 100);
   if (m.events.length > mm) { m.events = m.events.slice(0, mm); saveMentionsSoon(); }
@@ -2443,6 +2451,251 @@ function StreamShotsStrip({ v }) {
     h("div", { className: "dmtt-mini-h" }, L(`Capturas da transmissão · ${shots.length}`, `Stream captures · ${shots.length}`)),
     h("div", { className: "dmtt-gallery dmtt-sprev-strip" }, shots.slice(0, 12).map((x) => h(MediaThumb, { key: x.file, uid: v.userId, a: { name: `${L("Transmissão", "Stream")} ${fmtHM(x.at)}`, local: x.file, type: "image/jpeg" } }))));
 }
+const ACT_KIND = { 0: "game", 5: "game", 2: "music", 3: "watch", 1: "stream" };
+const ACT_GRACE = 2 * 60000;
+const ACT_STALE = 3 * 60000;
+const ACT_TRAIT = { first: 1, duration: 2, live: 3, back: 5, streak: 8 };
+const actOn = () => !!getSettings().vipTrackActivity;
+const actKindAllowed = (kind) => { const s = getSettings(); return kind === "game" ? s.vipActGames !== false : kind === "music" ? s.vipActMusic !== false : s.vipActOther !== false; };
+const actId = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
+function actImage(a) {
+  const img = a?.assets?.large_image || a?.assets?.small_image || "";
+  if (!img) return null;
+  if (img.startsWith("spotify:")) return `https://i.scdn.co/image/${img.slice(8)}`;
+  if (img.startsWith("mp:")) return `https://media.discordapp.net/${img.slice(3)}`;
+  if (/^\d+$/.test(img) && a.application_id) return `https://cdn.discordapp.com/app-assets/${a.application_id}/${img}.png`;
+  if (/^https?:\/\//.test(img)) return img;
+  return null;
+}
+function actKey(a, kind) {
+  return kind === "music" ? `music:${a.name || "music"}` : `${kind}:${a.application_id || String(a.name || "").toLowerCase()}`;
+}
+function actTrack(a) {
+  const ts = a.timestamps || {};
+  const start = Number(ts.start) || null, end = Number(ts.end) || null;
+  return { id: a.sync_id || `${a.details || ""}|${a.state || ""}`, title: a.details || a.name || "", artist: String(a.state || "").replace(/;\s*/g, ", "), album: a.assets?.large_text || null, image: actImage(a), at: start || Date.now(), ms: start && end ? end - start : null };
+}
+function observeActivities(uid, activities, at = Date.now()) {
+  if (!actOn() || !isVip(uid)) return;
+  const d = loadVip();
+  const acts = d.acts;
+  const cur = (activities || []).map((a) => ({ a, kind: ACT_KIND[a?.type] })).filter((x) => x.kind && x.a?.name && actKindAllowed(x.kind));
+  const keys = new Set();
+  let changed = false;
+  for (const { a, kind } of cur) {
+    const key = actKey(a, kind);
+    if (keys.has(key)) continue;
+    keys.add(key);
+    let s = acts.find((x) => x.userId === uid && x.key === key && !x.endedAt);
+    if (!s) {
+      const recent = acts.find((x) => x.userId === uid && x.key === key && x.endedAt && at - x.endedAt <= ACT_GRACE);
+      if (recent) { recent.endedAt = null; s = recent; changed = true; }
+    }
+    const tsStart = Number(a.timestamps?.start) || null;
+    if (!s) {
+      const startedAt = kind !== "music" && tsStart && tsStart <= at && at - tsStart < 2 * 86400000 ? tsStart : at;
+      s = { id: actId(), userId: uid, key, kind, name: kind === "music" ? a.name : a.name, appId: a.application_id || null, startedAt, firstSeen: at, lastSeen: at, endedAt: null, src: "live", details: kind === "music" ? null : a.details || null, state: kind === "music" ? null : a.state || null, image: kind === "music" ? null : actImage(a), tracks: [] };
+      acts.unshift(s);
+      changed = true;
+    }
+    s.lastSeen = at;
+    if (kind === "music") {
+      const t = actTrack(a);
+      const last = s.tracks[s.tracks.length - 1];
+      if (t.title && (!last || last.id !== t.id)) { s.tracks.push(t); if (s.tracks.length > 400) s.tracks.shift(); s.image = t.image || s.image; changed = true; }
+    } else {
+      const det = a.details || null, st = a.state || null, img = actImage(a);
+      if (det !== s.details || st !== s.state) { s.details = det; s.state = st; changed = true; }
+      if (img && img !== s.image) { s.image = img; changed = true; }
+    }
+  }
+  for (const s of acts) {
+    if (s.userId !== uid || s.endedAt || keys.has(s.key) || s.src === "profile") continue;
+    s.endedAt = at - s.lastSeen > ACT_STALE ? s.lastSeen : at;
+    changed = true;
+  }
+  if (changed) {
+    d.acts = acts.slice(0, limitOf("vipMaxActs", 200));
+    saveVipSoon("acts");
+  }
+}
+function actBeatTick() {
+  if (!actOn()) return;
+  const now = Date.now();
+  for (const id of Object.keys(getVipList())) {
+    const raw = rawActivities.get(id);
+    const acts = raw?.activities || safe(() => PresenceStore?.getActivities?.(id)) || [];
+    safe(() => observeActivities(id, acts, now));
+  }
+}
+const actTraitsOf = (traits) => {
+  const t = {};
+  for (const x of traits || []) {
+    if (x?.type === ACT_TRAIT.first && x.first_time) t.first = true;
+    else if (x?.type === ACT_TRAIT.duration) t.seconds = Number(x.duration_seconds) || null;
+    else if (x?.type === ACT_TRAIT.back && x.resurrected_last_played) t.back = Date.parse(x.resurrected_last_played) || null;
+    else if (x?.type === ACT_TRAIT.streak) t.streak = Number(x.streak_count_days) || null;
+    else if (x?.type === ACT_TRAIT.live && x.is_live) t.live = true;
+  }
+  return t;
+};
+function parseOutboxEntry(e) {
+  const x = e?.extra || {};
+  const tr = actTraitsOf(e?.traits);
+  if (e?.content_type === 1 || x.type === "played_game_extra") {
+    const start = Date.parse(e.started_at) || null, end = Date.parse(e.ended_at) || null;
+    return { pid: e.id, kind: "game", name: x.game_name || null, appId: x.application_id || null, start, end: end || (start && tr.seconds ? start + tr.seconds * 1000 : null), traits: tr };
+  }
+  if (e?.content_type === 5 || x.type === "listened_session_extra") {
+    const tracks = (x.entries || []).map((t) => ({ title: t?.media?.title || "", artist: (t?.media?.artists || []).map((ar) => ar?.name).filter(Boolean).join(", "), album: t?.media?.parent_title || null, image: t?.media?.image_url || null, ms: Number(t?.media?.duration_ms) || null, repeat: Number(t?.repeat_count) || 0, id: t?.media?.external_id || t?.media?.title })).filter((t) => t.title);
+    const upd = Date.parse(x.last_update) || null;
+    return { pid: e.id, kind: "music", name: tracks[0]?.title ? "Spotify" : "Música", provider: x.entries?.[0]?.media?.provider || null, start: upd, end: upd, approx: true, tracks, traits: tr, expires: Date.parse(e.expires_at) || null };
+  }
+  const name = x.game_name || x.media_title || x.title || x.name || null;
+  if (!name) return null;
+  const start = Date.parse(e.started_at) || Date.parse(x.last_update) || null;
+  return { pid: e.id, kind: "watch", name, appId: x.application_id || null, start, end: Date.parse(e.ended_at) || start, approx: !e.started_at, traits: tr };
+}
+function matchActFor(acts, uid, p) {
+  return acts.find((s) => s.userId === uid && s.kind === p.kind && (s.profile?.id === p.pid || (
+    (p.kind === "music" || (p.appId && s.appId === p.appId) || String(s.name || "").toLowerCase() === String(p.name || "").toLowerCase()) &&
+    p.start && (s.startedAt - 20 * 60000) <= (p.end || p.start) && (p.start - 20 * 60000) <= (s.endedAt || s.lastSeen || Date.now()))));
+}
+const actProfileState = new Map();
+async function syncOutbox(uid) {
+  if (!actOn() || !RestAPI?.get || !isVip(uid)) return;
+  let entries;
+  try {
+    const res = await RestAPI.get({ url: `/content-inventory/users/${uid}/outbox`, oldFormErrors: true });
+    entries = Array.isArray(res?.body?.entries) ? res.body.entries : null;
+  } catch { return; }
+  if (!entries) return;
+  const now = Date.now();
+  const d = loadVip();
+  const acts = d.acts;
+  const parsed = entries.map(parseOutboxEntry).filter((p) => p && actKindAllowed(p.kind));
+  const ids = new Set(parsed.map((p) => p.pid));
+  let changed = false;
+  for (const p of parsed) {
+    let s = matchActFor(acts, uid, p);
+    if (!s) {
+      s = { id: actId(), userId: uid, key: `${p.kind}:${p.appId || String(p.name || "").toLowerCase()}`, kind: p.kind, name: p.name, appId: p.appId || null, startedAt: p.start || now, firstSeen: now, lastSeen: p.end || p.start || now, endedAt: p.end || p.start || now, src: "profile", approx: !!p.approx, details: null, state: null, image: p.tracks?.[0]?.image || null, tracks: p.tracks ? p.tracks.map((t) => ({ ...t, at: null })) : [] };
+      acts.unshift(s);
+      changed = true;
+    }
+    const prof = s.profile || {};
+    const next = { id: p.pid, seenAt: prof.seenAt || now, lastAt: now, traits: p.traits, removedAt: null, start: p.start, end: p.end };
+    if (JSON.stringify({ ...prof, lastAt: 0, seenAt: 0 }) !== JSON.stringify({ ...next, lastAt: 0, seenAt: 0 })) changed = true;
+    s.profile = next;
+    if (s.missing) { delete s.missing; changed = true; }
+    if (p.kind === "music" && p.tracks?.length && s.src === "profile" && s.tracks.length < p.tracks.length) { s.tracks = p.tracks.map((t) => ({ ...t, at: null })); changed = true; }
+  }
+  const oldest = parsed.reduce((m, p) => Math.min(m, p.start || Infinity), Infinity);
+  for (const s of acts) {
+    if (s.userId !== uid) continue;
+    if (s.profile?.id && !ids.has(s.profile.id) && !s.profile.removedAt) {
+      const expired = s.kind === "music" ? true : false;
+      const olderStillThere = parsed.some((p) => p.start && s.profile.start && p.start < s.profile.start);
+      if (!expired && olderStillThere) { s.profile.removedAt = now; changed = true; }
+    }
+    if (s.src === "live" && s.kind === "game" && s.endedAt && !s.profile && !s.missing && now - s.endedAt > 30 * 60000 && s.endedAt - s.startedAt >= 5 * 60000 && oldest < s.startedAt) {
+      s.missing = now;
+      changed = true;
+    }
+  }
+  actProfileState.set(uid, now);
+  if (changed) { d.acts = acts.slice(0, limitOf("vipMaxActs", 200)); saveVipSoon("acts"); }
+}
+let actBeat = null, actSyncBeat = null, actSyncIdx = 0;
+function startActivityWatch() {
+  clearInterval(actBeat); clearInterval(actSyncBeat);
+  actBeat = setInterval(() => safe(actBeatTick), 60000);
+  setTimeout(() => safe(actBeatTick), 3000);
+  actSyncBeat = setInterval(() => {
+    if (!actOn()) return;
+    const ids = Object.keys(getVipList());
+    if (!ids.length) return;
+    const id = ids[actSyncIdx++ % ids.length];
+    if (Date.now() - (actProfileState.get(id) || 0) < 25 * 60000) return;
+    syncOutbox(id).catch(() => {});
+  }, 90000);
+}
+function stopActivityWatch() { clearInterval(actBeat); clearInterval(actSyncBeat); actBeat = actSyncBeat = null; }
+const ACT_VERB = labelMap({ game: "Jogando", music: "Ouvindo", watch: "Assistindo", stream: "Transmitindo" }, { game: "Playing", music: "Listening to", watch: "Watching", stream: "Streaming" });
+const ACT_ICON = { game: "M6 11h4M8 9v4M15 12h.01M18 10h.01M17.32 5H6.68a4 4 0 0 0-3.978 3.59l-.9 7.2A2.5 2.5 0 0 0 4.28 18.5c.67 0 1.31-.27 1.78-.74L8 16h8l1.94 1.76c.47.47 1.11.74 1.78.74a2.5 2.5 0 0 0 2.48-2.71l-.9-7.2A4 4 0 0 0 17.32 5z", music: "M9 18V5l12-2v13M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0zM21 16a3 3 0 1 1-6 0 3 3 0 0 1 6 0z", watch: "M2 7h20v12H2zM7 3l5 4 5-4", stream: "M2 7h20v12H2zM10 11l4 2-4 2z" };
+const ACT_COLOR = { game: "#5865f2", music: "#1db954", watch: "#e67e22", stream: "#9b84ee" };
+const actLive = (s) => !s.endedAt && s.src === "live" && Date.now() - s.lastSeen < ACT_STALE;
+const actTitle = (s) => (s.kind === "music" ? (s.tracks[s.tracks.length - 1]?.title || s.name) : s.name);
+function ActCover({ s, size = 40 }) {
+  const [bad, setBad] = React.useState(false);
+  const src = !bad && (s.image || (s.kind === "music" ? s.tracks?.find((t) => t.image)?.image : null));
+  return src ? h("img", { className: "dmtt-act-cover", src, alt: "", style: { width: size, height: size }, onError: () => setBad(true) })
+    : h("span", { className: "dmtt-act-cover is-icon", style: { width: size, height: size, background: ACT_COLOR[s.kind] || "#5865f2" } }, h(SIcon, { d: ACT_ICON[s.kind] || ACT_ICON.game, size: Math.round(size * 0.5) }));
+}
+const fmtAgoLong = (at) => { const days = Math.round((Date.now() - at) / 86400000); return days >= 60 ? L(`${Math.round(days / 30)} meses`, `${Math.round(days / 30)} months`) : L(`${days} dias`, `${days} days`); };
+function ActTags({ s }) {
+  const t = s.profile?.traits || {};
+  const tags = [];
+  if (t.first) tags.push([L("Novo jogador", "New player"), "is-green"]);
+  if (t.back) tags.push([L(`Retornando após ${fmtAgoLong(t.back)}`, `Back after ${fmtAgoLong(t.back)}`), "is-blue"]);
+  if (t.streak && t.streak > 1) tags.push([L(`${t.streak} dias seguidos`, `${t.streak}-day streak`), "is-blue"]);
+  if (s.src === "profile") tags.push([L("visto no perfil", "seen on profile"), ""]);
+  if (s.profile?.removedAt) tags.push([L("removida do perfil", "removed from profile"), "is-red"]);
+  if (s.missing) tags.push([L("não apareceu no perfil", "not shown on profile"), "is-red"]);
+  return tags.length ? tags.map(([text, cls]) => h("span", { key: text, className: `dmtt-act-tag ${cls}` }, text)) : null;
+}
+function ActRow({ s, name }) {
+  const [open, setOpen] = React.useState(false);
+  const live = actLive(s);
+  const end = live ? Date.now() : s.endedAt || s.lastSeen;
+  const dur = s.src === "profile" && s.profile?.traits?.seconds ? s.profile.traits.seconds * 1000 : !s.approx && end ? end - s.startedAt : null;
+  const sub = s.kind === "music" ? (s.tracks.length ? L(`${s.tracks.length} ${plural(s.tracks.length, "faixa", "faixas")}`, `${s.tracks.length} ${plural(s.tracks.length, "track", "tracks")}`) : null) : s.details || s.state || null;
+  return h("div", { className: `dmtt-cell ${open ? "is-open" : ""}` },
+    h("button", { className: "dmtt-row dmtt-ss dmtt-act", onClick: () => setOpen(!open) },
+      h("span", { className: "dmtt-ss-av" }, h(ActCover, { s, size: 36 })),
+      h("span", { className: "dmtt-ss-main" },
+        h("span", { className: "dmtt-ss-l1" }, h("b", null, name), h("span", { className: "dmtt-ss-dim" }, ACT_VERB[s.kind] || ""), h("span", { className: "dmtt-act-name" }, actTitle(s))),
+        h("span", { className: "dmtt-ss-l2" },
+          h("span", { className: "dmtt-num dmtt-ss-dim" }, s.approx ? L(`por volta das ${fmtHM(s.startedAt)}`, `around ${fmtHM(s.startedAt)}`) : `${fmtHM(s.startedAt)} → `),
+          s.approx ? null : live ? h("span", { className: "dmtt-ss-now" }, L("agora", "now")) : h("span", { className: "dmtt-num dmtt-ss-dim" }, fmtHM(end)),
+          sub ? h("span", { className: "dmtt-act-sub" }, sub) : null,
+          h(ActTags, { s }))),
+      h("span", { className: `dmtt-ss-dur ${live ? "is-live" : ""}` },
+        h("span", { className: "dmtt-ss-v dmtt-num" }, dur != null ? fmtDur(dur) : "—"),
+        h("span", { className: "dmtt-ss-c" }, s.kind === "music" ? L("ouvindo", "listening") : s.kind === "game" ? L("jogando", "playing") : L("duração", "length")))),
+    open ? h("div", { className: "dmtt-ss-detail" },
+      s.kind === "music" && s.tracks.length ? s.tracks.slice().reverse().map((t, i) => h("div", { key: i, className: "dmtt-act-track" },
+        t.image ? h("img", { src: t.image, alt: "" }) : h("span", { className: "dmtt-act-track-ph" }),
+        h("span", { className: "dmtt-act-track-tx" }, h("b", null, t.title), h("span", null, [t.artist, t.album].filter(Boolean).join(" · "))),
+        h("span", { className: "dmtt-num dmtt-ss-dim" }, t.at ? fmtHM(t.at) : t.repeat > 1 ? `${t.repeat}x` : ""))) : null,
+      s.kind !== "music" && (s.details || s.state) ? h("div", { className: "dmtt-ss-ev" }, h("span", null, [s.details, s.state].filter(Boolean).join(" · "))) : null,
+      s.firstSeen && s.src === "live" && s.firstSeen - s.startedAt > 60000 ? h("div", { className: "dmtt-ss-ev dmtt-ss-dim" }, L(`O Lurk viu a partir das ${fmtHM(s.firstSeen)}; o início veio do Discord`, `Lurk saw it from ${fmtHM(s.firstSeen)}; the start time came from Discord`)) : null,
+      s.profile ? h("div", { className: "dmtt-ss-ev dmtt-ss-dim" }, s.profile.removedAt ? L(`Estava no perfil e foi removida por volta das ${fmtHM(s.profile.removedAt)}`, `Was on the profile and got removed around ${fmtHM(s.profile.removedAt)}`) : L("Também aparece na atividade recente do perfil", "Also shows in the profile's recent activity")) : null,
+      s.missing ? h("div", { className: "dmtt-ss-ev dmtt-ss-dim" }, L("O Lurk viu ao vivo, mas não entrou na atividade recente do perfil", "Lurk saw it live, but it never showed in the profile's recent activity")) : null) : null);
+}
+const unseenActs = (seen) => loadVip().acts.filter((s) => isVip(s.userId) && (s.startedAt || 0) > seen).length;
+function ActivityFeed() {
+  useBus(vipBus, settingsBus);
+  useTicker(60000);
+  const list = getVipList();
+  const ids = Object.keys(list);
+  const [who, setWho] = useNavState("actWho", "all");
+  const [kind, setKind] = useNavState("actKind", "all");
+  const [limit, setLimit] = React.useState(60);
+  const all = loadVip().acts.filter((s) => ids.includes(s.userId) && (who === "all" || s.userId === who));
+  const items = (kind === "all" ? all : all.filter((s) => (kind === "other" ? s.kind !== "game" && s.kind !== "music" : s.kind === kind))).sort((a, b) => b.startedAt - a.startedAt);
+  const seen = seenSnap("vipHist:acts");
+  if (!actOn() && !all.length) return h(Empty, { icon: "sparkle", title: L("Registro de atividades desligado", "Activity tracking is off") }, L("Ative em Ajustes › Lista VIP › Atividades.", "Turn it on in Settings › VIP list › Activities."));
+  const filter = ids.length <= 4
+    ? h(Chips, { label: L("Pessoa", "Person"), value: who, onChange: setWho, options: [["all", L("Todos", "Everyone")], ...ids.map((id) => [id, nameOf(id, list[id])])] })
+    : h("div", { className: "dmtt-row2" }, h("select", { className: "dmtt-select dmtt-select-wide", value: who, onChange: (e) => setWho(e.target.value) }, h("option", { value: "all" }, L("Todos os VIPs", "All VIPs")), ids.map((id) => h("option", { key: id, value: id }, nameOf(id, list[id])))));
+  return h(React.Fragment, null,
+    filter,
+    h(Chips, { label: L("Tipo", "Type"), value: kind, onChange: setKind, options: [["all", L("Tudo", "All")], ["game", L("Jogos", "Games")], ["music", L("Música", "Music")], ["other", L("Outros", "Other")]] }),
+    items.length ? h(DayList, { items: items.slice(0, limit), getTime: (s) => s.startedAt, render: (s) => h(Flash, { key: s.id, isNew: s.startedAt > seen }, h(ActRow, { s, name: nameOf(s.userId, list[s.userId] || {}) })) })
+      : h(Empty, { icon: "sparkle", title: L("Nenhuma atividade ainda", "No activity yet") }, L("Jogos, músicas e o que mais aparecer no perfil dos VIPs entram aqui.", "Games, music and anything else on your VIPs' profiles show up here.")),
+    items.length > limit ? h("button", { className: "dmtt-more", onClick: () => setLimit(limit + 60) }, L("Mostrar mais", "Show more")) : null);
+}
 let streamBeat = null;
 function startLiveVoiceBeat() {
   clearInterval(liveVoiceBeat);
@@ -3156,6 +3409,7 @@ function onPresenceUpdates(a) {
       const id = u?.user?.id || u?.userId;
       if (!id || !isVip(id) || !Array.isArray(u.activities)) continue;
       rawActivities.set(id, { at: Date.now(), activities: u.activities });
+      safe(() => observeActivities(id, u.activities));
       if (!diag.csRaw) { diag.csRaw = { at: new Date().toISOString(), types: u.activities.map((x) => x?.type), hasCs: !!csFrom(u.activities) }; saveDiag(); }
     }
   } catch {}
@@ -6423,13 +6677,14 @@ function SnipeTabs({ tab, setTab, channelId, vips }) {
     status: { keys: ["vipHist:status"], count: () => unseenStatus(seenSnap("vipHist:status")) },
     profile: { keys: ["vipHist:profile"], count: () => unseenProfile(seenSnap("vipHist:profile")) },
     calls: { keys: ["vipHist:calls"], count: () => unseenVoice(seenSnap("vipHist:calls")) },
+    acts: { keys: ["vipHist:acts"], count: () => unseenActs(seenSnap("vipHist:acts")) },
     people: { keys: [] },
   }, tab);
   const opt = (v, label, total) => { const n = tabCount(v); return [v, label, n || total || null, !!n]; };
   return h(React.Fragment, null,
     h(LargeTitle, { title: NAMES.snipe(), subtitle: L("Tudo o que seus VIPs fizeram, no privado e nos servidores", "Everything your VIPs did, in DMs and servers") }),
-    h(Segmented, { value: tab, onChange: setTab, options: [opt("messages", L("Mensagens", "Messages")), opt("status", "Status"), opt("profile", L("Perfil", "Profile")), opt("calls", "Calls"), ["people", L("Pessoas", "People"), vips.length]] }),
-    tab === "messages" ? h(MessagesFeed, { channelId }) : tab === "status" ? h(StatusFeed) : tab === "profile" ? h(ProfileFeed, null) : tab === "calls" ? h(VoiceFeed) : h(VipPeopleList));
+    h(Segmented, { value: tab, onChange: setTab, options: [opt("messages", L("Mensagens", "Messages")), opt("status", "Status"), opt("profile", L("Perfil", "Profile")), opt("calls", "Calls"), ...(actOn() || loadVip().acts.length ? [opt("acts", L("Atividade", "Activity"))] : []), ["people", L("Pessoas", "People"), vips.length]] }),
+    tab === "messages" ? h(MessagesFeed, { channelId }) : tab === "status" ? h(StatusFeed) : tab === "profile" ? h(ProfileFeed, null) : tab === "calls" ? h(VoiceFeed) : tab === "acts" ? h(ActivityFeed) : h(VipPeopleList));
 }
 
 function onlineMs(id, events, from) {
@@ -7644,6 +7899,7 @@ function exportVip(id) {
     person: { id, name: nameOf(id, entry), username: usernameOf(id) || null, addedAt: iso(entry.addedAt) },
     status: d.events.filter((e) => e.userId === id).map((e) => ({ ...e, at: iso(e.at), until: e.until ? iso(e.until) : undefined, userId: undefined })),
     messages: d.messages.filter((m) => m.userId === id).map((m) => ({ id: m.id, server: m.guildName || null, channel: m.channelName || null, dm: !m.guildId, content: m.content, attachments: (m.attachments || []).map((a) => a.name || a.filename || a.url || null), sentAt: iso(m.createdAt), edits: (m.edits || []).map((x) => ({ at: iso(x.at), content: x.content })), deletedAt: iso(m.deletedAt) })),
+    activities: (d.acts || []).filter((a) => a.userId === id).map((a) => ({ kind: a.kind, name: a.name, startedAt: iso(a.startedAt), endedAt: iso(a.endedAt), details: a.details || undefined, state: a.state || undefined, tracks: a.tracks?.length ? a.tracks.map((t) => ({ title: t.title, artist: t.artist, album: t.album, at: iso(t.at) })) : undefined, onProfile: !!a.profile, removedFromProfile: !!a.profile?.removedAt, notOnProfile: !!a.missing })),
     calls: (d.voice || []).filter((v) => v.userId === id).map((v) => ({ server: v.guildName || null, channel: v.channelName || null, joinedAt: iso(v.joinedAt), leftAt: iso(v.leftAt), limit: v.limit || null, muted: !!finalFlags(v).muted, deafened: !!finalFlags(v).deafened, streamed: !!finalFlags(v).streamed, video: !!finalFlags(v).video, people: (v.peers || []).map((p) => ({ id: p.id, name: p.name || null, username: p.username || null, joinedAt: iso(p.joinedAt), leftAt: iso(p.leftAt) })), events: (v.events || []).map((x) => ({ at: iso(x.at), flag: x.flag, on: x.on })) })),
     reactions: getVipReactions().filter((r) => r.userId === id).map((r) => ({ emoji: r.emoji?.name || null, server: r.guildName || null, channel: r.channelName || null, message: r.snippet || null, on: r.targetName || null, at: iso(r.at), removedAt: iso(r.removedAt) })),
     profileChanges: getProfileLog().filter((e) => e.userId === id).map((e) => ({ ...e, at: iso(e.at), userId: undefined })),
@@ -7896,6 +8152,12 @@ function settingsPages() {
           { ...sw("vipLastSeenHeader", L("No topo da conversa aberta", "At the top of the open conversation")), after: () => syncDOM() },
           { ...sw("vipLastSeenMembers", L("Na lista de membros dos servidores", "In server member lists")), after: () => syncDOM() }] },
         { title: "Calls", items: [sw("vipTrackVoice", L("Registrar calls dos VIPs", "Log VIP calls"), L("Canal, quem estava, quanto tempo, mute e transmissão.", "Channel, who was there, how long, mute and screen share.")), sw("vipStreamShots", L("Salvar prévias das transmissões", "Save stream previews"), L("Guarda na galeria as prévias que o Discord gera enquanto o VIP transmite. Só funciona onde o Discord libera a prévia pra sua conta.", "Keeps the previews Discord makes while a VIP streams in the gallery. Only works where Discord offers previews to your account."))] },
+        { title: L("Atividades", "Activities"), footer: L("Jogos, músicas e o que mais aparecer em Atividade no perfil dos VIPs. O Lurk registra ao vivo e confere a atividade recente do perfil, pra guardar o que a pessoa remover ou o que o Discord não mostrar.", "Games, music and anything else under Activity on your VIPs' profiles. Lurk logs it live and checks the profile's recent activity, keeping what the person removes or Discord doesn't show."), items: [
+          { ...sw("vipTrackActivity", L("Registrar atividades dos VIPs", "Log VIP activities")), after: (v) => v && safe(() => actBeatTick()) },
+          { ...sw("vipActGames", L("Jogos", "Games")), showIf: (st) => st.vipTrackActivity },
+          { ...sw("vipActMusic", L("Músicas", "Music")), showIf: (st) => st.vipTrackActivity },
+          { ...sw("vipActOther", L("Outros (assistindo, transmitindo)", "Other (watching, streaming)")), showIf: (st) => st.vipTrackActivity },
+        ] },
       ], custom: () => h(VipAddById, null) },
     { id: "calls", title: NAMES.calls(), icon: "headset", color: "#bf5af2",
       sections: [
@@ -7937,6 +8199,7 @@ function settingsPages() {
           items: [
             { ...num("maxEntries", NAMES.typing(), 50, 20000, 50, L("registros", "records")), after: () => safe(() => enforceLimits()) },
             { ...num("vipMaxEvents", L("Status dos VIPs", "VIP statuses"), 100, 20000, 100, L("registros", "records")), after: () => safe(() => enforceLimits()) },
+            { ...num("vipMaxActs", L("Atividades dos VIPs", "VIP activities"), 200, 20000, 100, L("registros", "records")), after: () => safe(() => enforceLimits()) },
             { ...num("vipMaxVoice", L("Calls dos VIPs", "VIP calls"), 50, 5000, 50, "calls"), after: () => safe(() => enforceLimits()) },
             { ...num("mentionMax", NAMES.mentions(), 100, 20000, 100, L("registros", "records")), after: () => safe(() => enforceLimits()) },
             { ...num("callMaxSessions", L("Detalhes das suas calls", "Your call details"), 50, 20000, 50, "calls"), after: () => safe(() => enforceLimits()) }] },
@@ -8522,6 +8785,22 @@ button.dmtt-row:active { background: var(--background-modifier-active, rgba(255,
 .dmtt-sprev-empty { display: flex; align-items: center; justify-content: center; gap: 8px; aspect-ratio: 16 / 9; border-radius: 10px; background: var(--c-fill); color: var(--c-muted); font-size: 12.5px; text-align: center; padding: 0 16px; }
 .dmtt-sprev-meta { font-size: 11.5px; color: var(--c-muted); }
 .dmtt-sprev-strip { margin-bottom: 10px; }
+.dmtt-act-cover { border-radius: 8px; object-fit: cover; display: block; flex: none; }
+.dmtt-act-cover.is-icon { display: flex; align-items: center; justify-content: center; color: #fff; }
+.dmtt-act.dmtt-ss { grid-template-columns: 36px minmax(0,1fr) 64px; }
+.dmtt-act .dmtt-ss-av { width: 36px; height: 36px; }
+.dmtt-act .dmtt-ss-l1 > b { flex: none; max-width: 40%; }
+.dmtt-act-name { color: var(--c-strong); font-weight: 500; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.dmtt-act-sub { font-size: 11.5px; color: var(--c-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+.dmtt-act-tag { display: inline-flex; align-items: center; padding: 0 6px; border-radius: 99px; font-size: 10.5px; line-height: 18px; white-space: nowrap; background: var(--background-modifier-accent, rgba(255,255,255,.06)); color: var(--c-muted); }
+.dmtt-act-tag.is-green { background: rgba(35,165,90,.15); color: #5ccc7f; }
+.dmtt-act-tag.is-blue { background: rgba(88,101,242,.18); color: #a5b0ff; }
+.dmtt-act-tag.is-red { background: rgba(255,107,107,.15); color: #ff8a8a; }
+.dmtt-act-track { display: grid; grid-template-columns: 32px minmax(0,1fr) auto; column-gap: 10px; align-items: center; padding: 3px 0; }
+.dmtt-act-track img, .dmtt-act-track-ph { width: 32px; height: 32px; border-radius: 4px; object-fit: cover; background: var(--c-fill); }
+.dmtt-act-track-tx { display: flex; flex-direction: column; min-width: 0; }
+.dmtt-act-track-tx b { font-size: 12.5px; font-weight: 600; color: var(--c-strong); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dmtt-act-track-tx span { font-size: 11.5px; color: var(--c-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dmtt-cl { display: flex; flex-direction: column; padding: 0 4px; }
 .dmtt-cl-hd { display: flex; align-items: center; gap: 12px; padding: 4px 4px 12px; }
 .dmtt-cl-hd > span:last-child { display: flex; flex-direction: column; min-width: 0; }
@@ -8999,6 +9278,7 @@ module.exports = class Lurk {
     patchEarlyDispatch();
     safe(() => Data.delete("typingTrace"));
     setTimeout(() => safe(() => patchGatewayTyping()), 2000);
+    setTimeout(() => safe(() => startActivityWatch()), 4000);
 
     window.__dmttSnipeHook = snipeInterceptor;
     snipeActive = true;
@@ -9146,6 +9426,7 @@ module.exports = class Lurk {
     safe(saveLiveVoice);
     clearInterval(liveVoiceBeat);
     clearInterval(streamBeat);
+    safe(() => stopActivityWatch());
     clearTimeout(liveVoiceTimer);
     liveVoiceTimer = null;
     for (const id of [...vipVoice.keys()]) safe(() => closeVoice(id, true));
