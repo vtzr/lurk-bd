@@ -53,6 +53,7 @@ const UPDATE_KEYS = [
 
 const CHANGELOG = [
   { version: "2.19.0", items: [
+    ["improved", "Lista VIP: na call, quem continua lá fica em cima, na ordem de quem está há mais tempo. Quem saiu vai pra baixo, separado em \"Saíram da call\", com quem saiu por último primeiro.", "VIP list: in a call, people still there are on top, longest first. People who left move below, under \"Left the call\", most recent first."],
     ["fixed", "Lista VIP: se o VIP estiver em call e você reiniciar ou fechar o Discord, a contagem não zera mais. O Lurk guarda quando ele entrou e a sessão da call, e ao abrir de novo confere se ele continua na mesma. Se continuar, segue contando desde a entrada. Se ele saiu enquanto o Discord estava fechado, a call antiga é fechada com o último horário em que o Lurk ainda viu ele lá.", "VIP list: if a VIP is in a call and you restart or close Discord, the timer no longer resets. Lurk saves when they joined and the call session, and when it opens again it checks whether they're still in the same one. If so, it keeps counting from when they joined. If they left while Discord was closed, the old call is closed at the last time Lurk still saw them there."],
     ["improved", "Solicitações: a bolinha do botão agora muda de cor conforme a última novidade que você ainda não viu. Verde quando é um pedido de amizade ou um contato novo, e vermelha quando alguém desfez a amizade, desistiu do pedido ou recusou o seu. O número continua contando tudo até você abrir.", "Requests: the button's dot now changes color based on the latest thing you haven't seen. Green for a friend request or a new contact, and red when someone unfriended you, gave up on their request or declined yours. The number still counts everything until you open it."],
     ["fixed", "Lista VIP: ao recarregar o Discord (Ctrl+R), o Lurk não registra mais mudanças falsas de nome, @ ou foto. O Discord mostra primeiro uma cópia antiga do perfil, e o Lurk anotava isso como mudança. Agora ele confirma o perfil atual direto com o Discord antes de registrar. As mudanças falsas que já tinham sido registradas foram removidas.", "VIP list: reloading Discord (Ctrl+R) no longer logs fake name, username or avatar changes. Discord shows an old copy of the profile first, and Lurk logged that as a change. Now it checks the current profile with Discord before logging anything. Fake changes already logged were removed."],
@@ -6789,7 +6790,9 @@ function VoiceDetail({ v, live, vipId }) {
         const u = UserStore?.getUser?.(pid); const log = v.peerLog?.[pid] || {};
         return { id: pid, name: nameOf(pid), username: u?.username, avatarURL: avatarOf(u, pid), joinedAt: log.joinedAt || v.joinedAt, leftAt: log.leftAt || null, already: !!log.already };
       })
-    : (v.peers || []);
+    : (v.peers || []).slice();
+  peers.sort((a, b) => (!!a.leftAt - !!b.leftAt) || (a.leftAt ? b.leftAt - a.leftAt : (a.joinedAt || 0) - (b.joinedAt || 0)));
+  const firstGone = peers.findIndex((p) => p.leftAt);
   const rawEvents = v.events || [];
   const evs = rawEvents.filter((e) => !(e.flag === "muted" && rawEvents.some((x) => x.flag === "deafened" && x.on === e.on && Math.abs(x.at - e.at) < 1000)));
   const initOn = v.initial ? shownFlags(v.initial) : [];
@@ -6828,14 +6831,15 @@ function VoiceDetail({ v, live, vipId }) {
       h("span", { className: "dmtt-devices" }, shownFlags(vipFlags).map((f) => h(FlagIcon, { key: f, flag: f }))),
       h(VipBadge, { watched: true }),
       profileBtn(vipId)) : null,
-    peers.length ? peers.map((p) => {
+    peers.length ? peers.flatMap((p, i) => {
+      const sep = i === firstGone ? [h("div", { key: "gone-sep", className: "dmtt-vpeer-sep" }, live ? L("Saíram da call", "Left the call") : L("Saíram antes", "Left earlier"))] : [];
       const flags = live && !p.leftAt ? liveFlagsOf(p.id) : null;
       const range = p.joinedAt ? joinNodes([
         p.already || p.joinedAt <= v.joinedAt ? L("já estava", "already there") : L(`entrou ${fmtHM(p.joinedAt)}`, `joined ${fmtHM(p.joinedAt)}`),
         p.leftAt ? L(`saiu ${fmtHM(p.leftAt)}`, `left ${fmtHM(p.leftAt)}`) : live ? L("na call", "in the call") : p.stayedAfter ? null : L("até o fim", "until the end"),
         !live && p.leftAfterVip != null ? h("span", { className: "dmtt-vprev" }, L(`${p.approxLeft ? "em até " : ""}${fmtDur(p.leftAfterVip)} depois de ${nameOf(vipId, getVipList()[vipId] || {})}`, `${p.approxLeft ? "within " : ""}${fmtDur(p.leftAfterVip)} after ${nameOf(vipId, getVipList()[vipId] || {})}`)) : null,
         !live && p.stayedAfter ? L(`continuou depois que ${nameOf(vipId, getVipList()[vipId] || {})} saiu`, `stayed after ${nameOf(vipId, getVipList()[vipId] || {})} left`) : null].filter(Boolean)) : null;
-      return h("div", { key: p.id, className: `dmtt-vpeer ${p.leftAt ? "is-gone" : ""}` },
+      return [...sep, h("div", { key: p.id, className: `dmtt-vpeer ${p.leftAt ? "is-gone" : ""}` },
         h(Avatar, { userId: p.id, url: p.avatarURL, size: 26 }),
         h("span", { className: "dmtt-row-main" },
           h("span", { className: "dmtt-row-title dmtt-small" }, p.name || nameOf(p.id), p.username ? h("span", { className: "dmtt-row-user" }, ` @${p.username}`) : null),
@@ -6844,7 +6848,7 @@ function VoiceDetail({ v, live, vipId }) {
         flags ? h("span", { className: "dmtt-devices" }, shownFlags(flags).map((f) => h(FlagIcon, { key: f, flag: f }))) : null,
         isVip(p.id) ? h(VipBadge, null) : null,
         vipId ? h(ComboBell, { vipId, pid: p.id }) : null,
-        profileBtn(p.id));
+        profileBtn(p.id))];
     }) : h("div", { className: "dmtt-muted dmtt-small" }, live ? L("Está sozinho na call.", "Alone in the call.") : L("Ficou sozinho na call.", "Was alone in the call.")),
     h("div", { className: "dmtt-mini-h" }, L("Linha do tempo", "Timeline")),
     timeline.map((t, i) => h("div", { key: i, className: "dmtt-vt" },
@@ -8099,6 +8103,7 @@ button.dmtt-row:active { background: var(--background-modifier-active, rgba(255,
 .dmtt-tag.is-ct-gray { background: rgba(142,142,147,.2); color: #aeaeb2; }
 .dmtt-alert-ico { width: 32px; height: 32px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; background: rgba(255,55,95,.16); color: #ff375f; flex: none; }
 .dmtt-alert-text { white-space: normal; }
+.dmtt-vpeer-sep { margin: 10px 0 4px; padding-top: 8px; border-top: 1px solid var(--background-modifier-accent, rgba(255,255,255,.08)); font-size: 12px; font-weight: 600; color: var(--c-muted); }
 .dmtt-devchange { display: inline-flex; align-items: center; gap: 5px; }
 .dmtt-devchange-arrow { color: var(--c-muted); }
 .dmtt-devchange-at { color: var(--c-muted); }
