@@ -2685,7 +2685,9 @@ function ActivityFeed() {
   const all = loadVip().acts.filter((s) => ids.includes(s.userId) && (who === "all" || s.userId === who));
   const items = (kind === "all" ? all : all.filter((s) => (kind === "other" ? s.kind !== "game" && s.kind !== "music" : s.kind === kind))).sort((a, b) => b.startedAt - a.startedAt);
   const seen = seenSnap("vipHist:acts");
-  if (!actOn() && !all.length) return h(Empty, { icon: "sparkle", title: L("Registro de atividades desligado", "Activity tracking is off") }, L("Ative em Ajustes › Lista VIP › Atividades.", "Turn it on in Settings › VIP list › Activities."));
+  if (!actOn() && !all.length) return h(React.Fragment, null,
+    h(Empty, { icon: "sparkle", title: L("Registro de atividades desligado", "Activity tracking is off") }, L("Jogos, músicas e o que mais aparecer em Atividade no perfil dos VIPs. Também fica em Ajustes › Lista VIP › Atividades.", "Games, music and anything else under Activity on your VIPs' profiles. Also in Settings › VIP list › Activities.")),
+    h(Group, null, h(NavRow, { icon: "sparkle", color: "#5865f2", title: L("Ativar registro de atividades", "Turn on activity tracking"), onClick: () => { setSetting("vipTrackActivity", true); safe(() => actBeatTick()); } })));
   const filter = ids.length <= 4
     ? h(Chips, { label: L("Pessoa", "Person"), value: who, onChange: setWho, options: [["all", L("Todos", "Everyone")], ...ids.map((id) => [id, nameOf(id, list[id])])] })
     : h("div", { className: "dmtt-row2" }, h("select", { className: "dmtt-select dmtt-select-wide", value: who, onChange: (e) => setWho(e.target.value) }, h("option", { value: "all" }, L("Todos os VIPs", "All VIPs")), ids.map((id) => h("option", { key: id, value: id }, nameOf(id, list[id])))));
@@ -6683,7 +6685,7 @@ function SnipeTabs({ tab, setTab, channelId, vips }) {
   const opt = (v, label, total) => { const n = tabCount(v); return [v, label, n || total || null, !!n]; };
   return h(React.Fragment, null,
     h(LargeTitle, { title: NAMES.snipe(), subtitle: L("Tudo o que seus VIPs fizeram, no privado e nos servidores", "Everything your VIPs did, in DMs and servers") }),
-    h(Segmented, { value: tab, onChange: setTab, options: [opt("messages", L("Mensagens", "Messages")), opt("status", "Status"), opt("profile", L("Perfil", "Profile")), opt("calls", "Calls"), ...(actOn() || loadVip().acts.length ? [opt("acts", L("Atividade", "Activity"))] : []), ["people", L("Pessoas", "People"), vips.length]] }),
+    h(Segmented, { value: tab, onChange: setTab, options: [opt("messages", L("Mensagens", "Messages")), opt("status", "Status"), opt("profile", L("Perfil", "Profile")), opt("calls", "Calls"), opt("acts", L("Atividade", "Activity")), ["people", L("Pessoas", "People"), vips.length]] }),
     tab === "messages" ? h(MessagesFeed, { channelId }) : tab === "status" ? h(StatusFeed) : tab === "profile" ? h(ProfileFeed, null) : tab === "calls" ? h(VoiceFeed) : tab === "acts" ? h(ActivityFeed) : h(VipPeopleList));
 }
 
