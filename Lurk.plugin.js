@@ -53,6 +53,7 @@ const UPDATE_KEYS = [
 
 const CHANGELOG = [
   { version: "2.19.0", items: [
+    ["new", "Lista VIP: nas calls, ao lado do nome de cada pessoa aparece um ícone se ela transmitiu a tela ou ligou a câmera em algum momento daquela call, mesmo que já tenha desligado ou saído.", "VIP list: in calls, an icon next to each person's name shows if they shared their screen or turned on their camera at any point in that call, even if they've since turned it off or left."],
     ["improved", "Lista VIP: na call, quem continua lá fica em cima, na ordem de quem está há mais tempo. Quem saiu vai pra baixo, separado em \"Saíram da call\", com quem saiu por último primeiro.", "VIP list: in a call, people still there are on top, longest first. People who left move below, under \"Left the call\", most recent first."],
     ["fixed", "Lista VIP: se o VIP estiver em call e você reiniciar ou fechar o Discord, a contagem não zera mais. O Lurk guarda quando ele entrou e a sessão da call, e ao abrir de novo confere se ele continua na mesma. Se continuar, segue contando desde a entrada. Se ele saiu enquanto o Discord estava fechado, a call antiga é fechada com o último horário em que o Lurk ainda viu ele lá.", "VIP list: if a VIP is in a call and you restart or close Discord, the timer no longer resets. Lurk saves when they joined and the call session, and when it opens again it checks whether they're still in the same one. If so, it keeps counting from when they joined. If they left while Discord was closed, the old call is closed at the last time Lurk still saw them there."],
     ["improved", "Solicitações: a bolinha do botão agora muda de cor conforme a última novidade que você ainda não viu. Verde quando é um pedido de amizade ou um contato novo, e vermelha quando alguém desfez a amizade, desistiu do pedido ou recusou o seu. O número continua contando tudo até você abrir.", "Requests: the button's dot now changes color based on the latest thing you haven't seen. Green for a friend request or a new contact, and red when someone unfriended you, gave up on their request or declined yours. The number still counts everything until you open it."],
@@ -2299,7 +2300,7 @@ function finalizeLiveVoice(userId, x) {
   const peers = (rec.peers || []).map((id) => {
     const log = rec.peerLog?.[id] || {};
     const u = UserStore?.getUser?.(id);
-    return { id, name: nameOf(id), username: u?.username || null, avatarURL: avatarOf(u, id), joinedAt: log.joinedAt || rec.joinedAt, leftAt: log.leftAt || null, already: !!log.already };
+    return { id, name: nameOf(id), username: u?.username || null, avatarURL: avatarOf(u, id), joinedAt: log.joinedAt || rec.joinedAt, leftAt: log.leftAt || null, already: !!log.already, stream: !!log.stream, video: !!log.video };
   });
   const out = { ...rec, peers, leftAt: end, cut: true, approxEnd: true };
   delete out.peerLog; delete out.now;
@@ -2318,8 +2319,11 @@ function resumeFromLive(userId, vs) {
   const present = new Set(usersInChannel(vs.channelId).filter((id) => id && id !== userId));
   const peerLog = { ...(rec.peerLog || {}) };
   for (const id of rec.peers || []) if (!present.has(id) && !peerLog[id]?.leftAt) peerLog[id] = { ...(peerLog[id] || { joinedAt: rec.joinedAt }), leftAt: x.seenAt || Date.now(), approx: true };
-  for (const id of present) if (!peerLog[id]) peerLog[id] = { joinedAt: Date.now(), leftAt: null, already: true };
-  else if (peerLog[id].leftAt) peerLog[id] = { ...peerLog[id], leftAt: null };
+  for (const id of present) {
+    if (!peerLog[id]) peerLog[id] = { joinedAt: Date.now(), leftAt: null, already: true };
+    else if (peerLog[id].leftAt) peerLog[id] = { ...peerLog[id], leftAt: null };
+    notePeerUse(peerLog[id], id);
+  }
   const sess = { ...rec, peers: new Set([...(rec.peers || []), ...present]), peerLog, events: rec.events || [], resumedAt: Date.now() };
   delete sess.leftAt; delete sess.cut;
   sess.limit = Number(safe(() => ChannelStore?.getChannel?.(vs.channelId)?.userLimit)) || rec.limit || 0;
@@ -2345,8 +2349,8 @@ function resumeVoice(userId, vs) {
   saveVipSoon("voice");
   const present = new Set(usersInChannel(vs.channelId).filter((id) => id && id !== userId));
   const peerLog = {};
-  for (const p of prev.peers || []) peerLog[p.id] = { joinedAt: p.joinedAt || prev.joinedAt, leftAt: present.has(p.id) ? null : (p.leftAt || prev.leftAt), already: !!p.already };
-  for (const id of present) if (!peerLog[id]) peerLog[id] = { joinedAt: Date.now(), leftAt: null, already: true };
+  for (const p of prev.peers || []) peerLog[p.id] = { joinedAt: p.joinedAt || prev.joinedAt, leftAt: present.has(p.id) ? null : (p.leftAt || prev.leftAt), already: !!p.already, stream: !!p.stream, video: !!p.video };
+  for (const id of present) { if (!peerLog[id]) peerLog[id] = { joinedAt: Date.now(), leftAt: null, already: true }; notePeerUse(peerLog[id], id); }
   const sess = { ...prev, peers: new Set([...(prev.peers || []).map((p) => p.id), ...present]), peerLog, events: prev.events || [] };
   delete sess.leftAt; delete sess.cut;
   sess.limit = Number(safe(() => ChannelStore?.getChannel?.(vs.channelId)?.userLimit)) || prev.limit || 0;
@@ -2369,7 +2373,7 @@ function openVoice(userId, vs, already) {
   const sess = {
     userId, ...placeOf(vs.guildId, vs.channelId), joinedAt: now, already: !!already,
     peers: new Set(present),
-    peerLog: Object.fromEntries(present.map((id) => [id, { joinedAt: now, leftAt: null, already: true }])),
+    peerLog: Object.fromEntries(present.map((id) => { const l = { joinedAt: now, leftAt: null, already: true }; notePeerUse(l, id); return [id, l]; })),
     events: [],
     muted: false, deafened: false, streamed: false, video: false,
     limit: Number(safe(() => ChannelStore?.getChannel?.(vs.channelId)?.userLimit)) || 0,
@@ -2454,7 +2458,7 @@ function closeVoice(userId, cut) {
   const peers = [...v.peers].map((id) => {
     const u = UserStore?.getUser?.(id);
     const log = v.peerLog?.[id] || {};
-    return { id, name: nameOf(id), username: u?.username || null, avatarURL: avatarOf(u, id), joinedAt: log.joinedAt || v.joinedAt, leftAt: log.leftAt || null, already: !!log.already };
+    return { id, name: nameOf(id), username: u?.username || null, avatarURL: avatarOf(u, id), joinedAt: log.joinedAt || v.joinedAt, leftAt: log.leftAt || null, already: !!log.already, stream: !!log.stream, video: !!log.video };
   });
   delete v.peerLog;
   const rec = { ...v, peers, leftAt: end, cut: !!cut };
@@ -2595,7 +2599,9 @@ function processVoiceStates(list) {
         const log = (v.peerLog ||= {});
         if (vs.channelId && vs.channelId === v.channelId) {
           v.peers.add(uid);
-          if (!log[uid] || log[uid].leftAt) log[uid] = { joinedAt: log[uid]?.joinedAt || Date.now(), leftAt: null, rejoined: !!log[uid] };
+          if (!log[uid] || log[uid].leftAt) log[uid] = { ...(log[uid] || {}), joinedAt: log[uid]?.joinedAt || Date.now(), leftAt: null, rejoined: !!log[uid] };
+          if (vs.selfStream) log[uid].stream = true;
+          if (vs.selfVideo) log[uid].video = true;
         } else if (log[uid] && !log[uid].leftAt) {
           log[uid].leftAt = Date.now();
         }
@@ -2622,11 +2628,30 @@ function processVoiceStates(list) {
           if (pid === uid) continue;
           cur.peers.add(pid);
           (cur.peerLog ||= {})[pid] ||= { joinedAt: Date.now(), leftAt: null };
+          notePeerUse(cur.peerLog[pid], pid);
         }
         vipBus.emit();
       }
     }
   } catch (e) { Logger.error("VOICE", e); }
+}
+function notePeerUse(log, pid) {
+  const f = liveFlagsOf(pid);
+  if (!log || !f) return;
+  if (f.streamed) log.stream = true;
+  if (f.video) log.video = true;
+}
+function usedFlags(x) {
+  return { streamed: !!x?.stream, video: !!x?.video };
+}
+function vipUsed(v) {
+  const evOn = (f) => (v.events || []).some((e) => e.flag === f && e.on);
+  return { streamed: !!(v.streamed || v.initial?.streamed || v.now?.streamed || evOn("streamed")), video: !!(v.video || v.initial?.video || v.now?.video || evOn("video")) };
+}
+function UsedIcons({ used }) {
+  const on = ["streamed", "video"].filter((f) => used?.[f]);
+  if (!on.length) return null;
+  return h("span", { className: "dmtt-used" }, on.map((f) => h("span", { key: f, className: `dmtt-used-ico dmtt-flag-${f}`, title: f === "streamed" ? L("Transmitiu a tela nessa call", "Shared their screen in this call") : L("Ligou a câmera nessa call", "Turned on their camera in this call") }, h(SIcon, { d: FLAG_ICON[f], size: 12 }))));
 }
 function applyVoiceFlags(sess, vs) {
   if (vipVoice.get(sess.userId) === sess) saveLiveVoiceSoon();
@@ -6788,7 +6813,8 @@ function VoiceDetail({ v, live, vipId }) {
   const peers = live
     ? [...new Set([...v.peers, ...usersInChannel(v.channelId)])].filter((pid) => pid !== vipId).map((pid) => {
         const u = UserStore?.getUser?.(pid); const log = v.peerLog?.[pid] || {};
-        return { id: pid, name: nameOf(pid), username: u?.username, avatarURL: avatarOf(u, pid), joinedAt: log.joinedAt || v.joinedAt, leftAt: log.leftAt || null, already: !!log.already };
+        const lf = !log.leftAt ? liveFlagsOf(pid) : null;
+        return { id: pid, name: nameOf(pid), username: u?.username, avatarURL: avatarOf(u, pid), joinedAt: log.joinedAt || v.joinedAt, leftAt: log.leftAt || null, already: !!log.already, stream: !!(log.stream || lf?.streamed), video: !!(log.video || lf?.video) };
       })
     : (v.peers || []).slice();
   peers.sort((a, b) => (!!a.leftAt - !!b.leftAt) || (a.leftAt ? b.leftAt - a.leftAt : (a.joinedAt || 0) - (b.joinedAt || 0)));
@@ -6826,7 +6852,7 @@ function VoiceDetail({ v, live, vipId }) {
     vipId ? h("div", { className: "dmtt-vpeer is-self" },
       h(Avatar, { userId: vipId, size: 26 }),
       h("span", { className: "dmtt-row-main" },
-        h("span", { className: "dmtt-row-title dmtt-small" }, nameOf(vipId, getVipList()[vipId] || {}), vipUser?.username ? h("span", { className: "dmtt-row-user" }, ` @${vipUser.username}`) : null),
+        h("span", { className: "dmtt-row-title dmtt-small" }, nameOf(vipId, getVipList()[vipId] || {}), vipUser?.username ? h("span", { className: "dmtt-row-user" }, ` @${vipUser.username}`) : null, h(UsedIcons, { used: vipUsed(v) })),
         h("span", { className: "dmtt-row-sub" }, joinNodes([v.already ? L("já estava", "already there") : L(`entrou ${fmtHM(v.joinedAt)}`, `joined ${fmtHM(v.joinedAt)}`), live ? L("na call", "in the call") : L(`saiu ${fmtHM(v.leftAt)}`, `left ${fmtHM(v.leftAt)}`)]))),
       h("span", { className: "dmtt-devices" }, shownFlags(vipFlags).map((f) => h(FlagIcon, { key: f, flag: f }))),
       h(VipBadge, { watched: true }),
@@ -6842,7 +6868,7 @@ function VoiceDetail({ v, live, vipId }) {
       return [...sep, h("div", { key: p.id, className: `dmtt-vpeer ${p.leftAt ? "is-gone" : ""}` },
         h(Avatar, { userId: p.id, url: p.avatarURL, size: 26 }),
         h("span", { className: "dmtt-row-main" },
-          h("span", { className: "dmtt-row-title dmtt-small" }, p.name || nameOf(p.id), p.username ? h("span", { className: "dmtt-row-user" }, ` @${p.username}`) : null),
+          h("span", { className: "dmtt-row-title dmtt-small" }, p.name || nameOf(p.id), p.username ? h("span", { className: "dmtt-row-user" }, ` @${p.username}`) : null, h(UsedIcons, { used: usedFlags(p) })),
           range ? h("span", { className: "dmtt-row-sub" }, range) : null,
           vipId ? h("span", { className: "dmtt-row-sub" }, companyLine(p.id)) : null),
         flags ? h("span", { className: "dmtt-devices" }, shownFlags(flags).map((f) => h(FlagIcon, { key: f, flag: f }))) : null,
@@ -8103,6 +8129,10 @@ button.dmtt-row:active { background: var(--background-modifier-active, rgba(255,
 .dmtt-tag.is-ct-gray { background: rgba(142,142,147,.2); color: #aeaeb2; }
 .dmtt-alert-ico { width: 32px; height: 32px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; background: rgba(255,55,95,.16); color: #ff375f; flex: none; }
 .dmtt-alert-text { white-space: normal; }
+.dmtt-used { display: inline-flex; gap: 3px; margin-left: 6px; vertical-align: -2px; }
+.dmtt-used-ico { display: inline-flex; color: var(--c-muted); }
+.dmtt-used-ico.dmtt-flag-streamed { color: #9b84ee; }
+.dmtt-used-ico.dmtt-flag-video { color: #3ba55c; }
 .dmtt-vpeer-sep { margin: 10px 0 4px; padding-top: 8px; border-top: 1px solid var(--background-modifier-accent, rgba(255,255,255,.08)); font-size: 12px; font-weight: 600; color: var(--c-muted); }
 .dmtt-devchange { display: inline-flex; align-items: center; gap: 5px; }
 .dmtt-devchange-arrow { color: var(--c-muted); }
