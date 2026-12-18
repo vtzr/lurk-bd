@@ -6957,7 +6957,7 @@ function CallPeople({ v, live, peers }) {
   const label = live
     ? (peers.length ? h("span", { className: "dmtt-cc-count is-live" }, h("span", { className: "dmtt-cc-ld" }), L(`${peers.length + 1} na call`, `${peers.length + 1} in the call`)) : h("span", { className: "dmtt-cc-count" }, h("span", { className: "dmtt-cc-ld is-off" }), L("sozinho", "alone")))
     : h("span", { className: "dmtt-cc-count" }, others.length ? L(`esteve com ${others.length}`, `was with ${others.length}`) : meIn ? L("só com você", "just with you") : L("ficou sozinho", "was alone"));
-  return h("span", { className: `dmtt-cc-side ${live ? "" : "is-past"}` }, label, h(PeerStack, { peers }));
+  return h("span", { className: `dmtt-cc-side ${live ? "" : "is-past"}` }, label, h(PeerStack, { peers, max: peers.length > 4 ? 3 : 4 }));
 }
 function CallCard({ v, live, title, onToggle, avatarId }) {
   const end = live ? Date.now() : v.leftAt;
@@ -8226,8 +8226,10 @@ button.dmtt-row:active { background: var(--background-modifier-active, rgba(255,
 .dmtt-cc-chip.is-past { background: var(--background-modifier-accent, rgba(255,255,255,.06)); color: var(--c-muted); }
 .dmtt-cc-check { display: inline-flex; margin-left: -3px; }
 .dmtt-cc-note { font-size: 11px; color: var(--c-muted); }
-.dmtt-cc-side { display: flex; flex-direction: column; align-items: flex-end; justify-content: center; gap: 6px; padding-left: 12px; border-left: 1px solid var(--background-modifier-accent, rgba(255,255,255,.08)); align-self: stretch; flex: none; }
+.dmtt-cc-side { box-sizing: content-box; width: 82px; display: flex; flex-direction: column; align-items: flex-end; justify-content: center; gap: 6px; padding-left: 12px; border-left: 1px solid var(--background-modifier-accent, rgba(255,255,255,.08)); align-self: stretch; flex: none; }
 .dmtt-cc-side.is-past .dmtt-peers { opacity: .75; }
+.dmtt-cc-side .dmtt-peers-more { min-width: 0; margin-left: 4px; font-size: 11px; }
+.dmtt-cc-side .dmtt-cc-count { max-width: 82px; overflow: hidden; text-overflow: ellipsis; }
 .dmtt-cc-count { display: inline-flex; align-items: center; gap: 4px; font-size: 10.5px; color: var(--c-muted); white-space: nowrap; }
 .dmtt-cc-count.is-live { color: var(--c-green); font-weight: 600; }
 .dmtt-cc-ld { width: 6px; height: 6px; border-radius: 50%; background: var(--c-green); }
