@@ -405,8 +405,8 @@ const DEFAULTS = {
   vipLastSeenHeader: false,
   vipLastSeenMembers: false,
   platShow: true,
-  platDMs: true,
-  platMembers: true,
+  platDMs: false,
+  platMembers: false,
   platHeader: true,
 
   trackMyCalls: true,
@@ -8226,7 +8226,7 @@ function settingsPages() {
       ] },
     { id: "platform", title: L("Plataforma", "Platform"), icon: "globe", color: "#30b0c7", summary: () => (getSettings().platShow ? L("Ligado", "On") : L("Desligado", "Off")),
       sections: [
-        { footer: L("Mostra se a pessoa está no PC, no celular, no navegador ou no console, pra qualquer pessoa, não só VIPs. A cor de cada ícone é o status naquele aparelho. Só aparece pra quem o Discord manda o status: amigos e membros de servidores em comum. Também aparece no botão direito da pessoa.", "Shows whether someone is on PC, phone, browser or console, for anyone, not just VIPs. Each icon's color is their status on that device. Only shows for people whose status Discord sends you: friends and members of shared servers. Also shows in the person's right-click menu."), items: [
+        { footer: L("Mostra se a pessoa está no PC, no celular, no navegador ou no console, pra qualquer pessoa. Sempre aparece no botão direito da pessoa; passe o mouse no ícone pra ver o status de cada aparelho. Só pra quem o Discord manda o status: amigos e membros de servidores em comum.", "Shows whether someone is on PC, phone, browser or console, for anyone. Always in the person's right-click menu; hover an icon to see each device's status. Only for people whose status Discord sends you: friends and members of shared servers."), items: [
           { ...sw("platShow", L("Mostrar plataforma ao lado do nome", "Show platform next to the name")), after: () => syncDOM() },
           { ...sw("platDMs", L("Na lista de mensagens diretas", "In the direct messages list")), showIf: (st) => st.platShow, after: () => syncDOM() },
           { ...sw("platMembers", L("Na lista de membros dos servidores", "In server member lists")), showIf: (st) => st.platShow, after: () => syncDOM() },
@@ -8634,7 +8634,6 @@ function userIdFromFiber(el) {
   return null;
 }
 const PLAT_ORDER = ["desktop", "mobile", "web", "embedded", "vr"];
-const PLAT_COLOR = { online: "#23a55a", idle: "#f0b232", dnd: "#f23f42" };
 const PLAT_STATUS = () => ({ online: L("online", "online"), idle: L("ausente", "idle"), dnd: L("não perturbe", "do not disturb") });
 function clientStatusOf(uid) {
   return safe(() => PresenceStore?.getState?.()?.clientStatuses?.[uid]) || safe(() => PresenceStore?.getClientStatus?.(uid)) || null;
@@ -8647,9 +8646,9 @@ function platNode(cs) {
   span.title = platText(cs);
   for (const p of platList(cs)) {
     const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-    svg.setAttribute("viewBox", "0 0 24 24"); svg.setAttribute("width", "14"); svg.setAttribute("height", "14");
-    svg.setAttribute("fill", "none"); svg.setAttribute("stroke", PLAT_COLOR[cs[p]] || "currentColor");
-    svg.setAttribute("stroke-width", "2.2"); svg.setAttribute("stroke-linecap", "round"); svg.setAttribute("stroke-linejoin", "round");
+    svg.setAttribute("viewBox", "0 0 24 24"); svg.setAttribute("width", "13"); svg.setAttribute("height", "13");
+    svg.setAttribute("fill", "none"); svg.setAttribute("stroke", "currentColor");
+    svg.setAttribute("stroke-width", "2"); svg.setAttribute("stroke-linecap", "round"); svg.setAttribute("stroke-linejoin", "round");
     const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
     path.setAttribute("d", DEVICE_ICON[p] || DEVICE_ICON.desktop);
     svg.appendChild(path);
@@ -8667,6 +8666,12 @@ function injectPlat(host, uid, keep) {
   keep.add(el);
 }
 const nameHostOf = (content) => content && ([...content.querySelectorAll("div,span")].find((d) => hasClass(d, /^nameAndDecorators_/)) || content.firstElementChild);
+function migratePlatDefaults() {
+  if (Data.load(k("platDefaults2"))) return;
+  const st = getSettings();
+  if (st.platDMs || st.platMembers) { setSetting("platDMs", false); setSetting("platMembers", false); }
+  Data.save(k("platDefaults2"), Date.now());
+}
 function placePlatforms() {
   const s = getSettings();
   const keep = new Set();
@@ -8762,6 +8767,7 @@ function startDOM() {
     domRaf = requestAnimationFrame(() => { domRaf = 0; syncDOM(); });
   });
   domObserver.observe(document.body, { childList: true, subtree: true });
+  safe(() => migratePlatDefaults());
   clearInterval(platTimer);
   platTimer = setInterval(() => { if (!discreetActive()) safe(() => placePlatforms()); }, 5000);
 }
@@ -8781,7 +8787,8 @@ function stopDOM() {
 }
 
 const CSS = `
-.dmtt-plat { display: inline-flex; align-items: center; gap: 3px; margin-left: 6px; flex: none; vertical-align: middle; line-height: 0; }
+.dmtt-plat { display: inline-flex; align-items: center; gap: 4px; margin-left: 6px; flex: none; vertical-align: middle; line-height: 0; color: var(--text-muted, #949ba4); opacity: .75; }
+.dmtt-plat:hover { opacity: 1; }
 .dmtt-plat svg { display: block; }
 .dmtt-plat-h { display: inline-flex; align-items: center; margin-left: 2px; }
 .dmtt-ls { flex-shrink: 0; white-space: nowrap; font-size: 12px; line-height: 16px; font-weight: 500; color: var(--channels-default, var(--text-muted)); }
