@@ -292,6 +292,7 @@ const store = (name) => safe(() => Webpack.getStore(name));
 const UserStore = store("UserStore");
 const ChannelStore = store("ChannelStore");
 const GuildStore = store("GuildStore");
+const ApplicationStore = store("ApplicationStore");
 const RelationshipStore = store("RelationshipStore");
 const SelectedChannelStore = store("SelectedChannelStore");
 const MessageRequestStore = store("MessageRequestStore");
@@ -2633,9 +2634,47 @@ const ACT_ICON = { game: "M6 11h4M8 9v4M15 12h.01M18 10h.01M17.32 5H6.68a4 4 0 0
 const ACT_COLOR = { game: "#5865f2", music: "#1db954", watch: "#e67e22", stream: "#9b84ee" };
 const actLive = (s) => !s.endedAt && s.src === "live" && Date.now() - s.lastSeen < ACT_STALE;
 const actTitle = (s) => (s.kind === "music" ? (s.tracks[s.tracks.length - 1]?.title || s.name) : s.name);
+const appIconCache = new Map();
+const appIconBus = createBus();
+let appIconQueue = new Set(), appIconTimer = null;
+const appIconUrl = (id, hash) => (hash ? `https://cdn.discordapp.com/app-icons/${id}/${hash}.png?size=128` : null);
+function appIconOf(id) {
+  if (!id) return null;
+  if (appIconCache.has(id)) return appIconCache.get(id);
+  const stored = (Data.load(k("appIcons")) || {})[id];
+  if (stored !== undefined) { appIconCache.set(id, stored); return stored; }
+  const local = safe(() => ApplicationStore?.getApplication?.(id));
+  if (local?.icon) { appIconCache.set(id, appIconUrl(id, local.icon)); return appIconCache.get(id); }
+  appIconCache.set(id, null);
+  appIconQueue.add(id);
+  clearTimeout(appIconTimer);
+  appIconTimer = setTimeout(fetchAppIcons, 400);
+  return null;
+}
+async function fetchAppIcons() {
+  const ids = [...appIconQueue].slice(0, 25);
+  appIconQueue = new Set([...appIconQueue].slice(25));
+  if (!ids.length || !RestAPI?.get) return;
+  let list = null;
+  try {
+    const res = await RestAPI.get({ url: "/applications/public", query: { application_ids: ids }, oldFormErrors: true });
+    list = Array.isArray(res?.body) ? res.body : null;
+  } catch {}
+  const saved = Data.load(k("appIcons")) || {};
+  for (const id of ids) {
+    const app = list?.find((a) => a?.id === id);
+    const url = app ? appIconUrl(id, app.icon) : null;
+    appIconCache.set(id, url);
+    if (list) saved[id] = url;
+  }
+  if (list) Data.save(k("appIcons"), saved);
+  appIconBus.emit();
+  if (appIconQueue.size) appIconTimer = setTimeout(fetchAppIcons, 1500);
+}
 function ActCover({ s, size = 40 }) {
+  useBus(appIconBus);
   const [bad, setBad] = React.useState(false);
-  const src = !bad && (s.image || (s.kind === "music" ? s.tracks?.find((t) => t.image)?.image : null));
+  const src = !bad && (s.image || (s.kind === "music" ? s.tracks?.find((t) => t.image)?.image : appIconOf(s.appId)));
   return src ? h("img", { className: "dmtt-act-cover", src, alt: "", style: { width: size, height: size }, onError: () => setBad(true) })
     : h("span", { className: "dmtt-act-cover is-icon", style: { width: size, height: size, background: ACT_COLOR[s.kind] || "#5865f2" } }, h(SIcon, { d: ACT_ICON[s.kind] || ACT_ICON.game, size: Math.round(size * 0.5) }));
 }
@@ -2655,7 +2694,8 @@ function ActRow({ s, name }) {
   const [open, setOpen] = React.useState(false);
   const live = actLive(s);
   const end = live ? Date.now() : s.endedAt || s.lastSeen;
-  const dur = s.src === "profile" && s.profile?.traits?.seconds ? s.profile.traits.seconds * 1000 : !s.approx && end ? end - s.startedAt : null;
+  const listenMs = s.kind === "music" && s.approx ? s.tracks.reduce((m, t) => m + (t.ms || 0) * Math.max(1, t.repeat || 1), 0) : 0;
+  const dur = s.src === "profile" && s.profile?.traits?.seconds ? s.profile.traits.seconds * 1000 : !s.approx && end ? end - s.startedAt : listenMs || null;
   const sub = s.kind === "music" ? (s.tracks.length ? L(`${s.tracks.length} ${plural(s.tracks.length, "faixa", "faixas")}`, `${s.tracks.length} ${plural(s.tracks.length, "track", "tracks")}`) : null) : s.details || s.state || null;
   return h("div", { className: `dmtt-cell ${open ? "is-open" : ""}` },
     h("button", { className: "dmtt-row dmtt-ss dmtt-act", onClick: () => setOpen(!open) },
@@ -2668,7 +2708,7 @@ function ActRow({ s, name }) {
           sub ? h("span", { className: "dmtt-act-sub" }, sub) : null,
           h(ActTags, { s }))),
       h("span", { className: `dmtt-ss-dur ${live ? "is-live" : ""}` },
-        h("span", { className: "dmtt-ss-v dmtt-num" }, dur != null ? fmtDur(dur) : "—"),
+        h("span", { className: "dmtt-ss-v dmtt-num" }, dur != null ? `${listenMs && dur === listenMs ? "~" : ""}${fmtDur(dur)}` : "—"),
         h("span", { className: "dmtt-ss-c" }, s.kind === "music" ? L("ouvindo", "listening") : s.kind === "game" ? L("jogando", "playing") : L("duração", "length")))),
     open ? h("div", { className: "dmtt-ss-detail" },
       s.kind === "music" && s.tracks.length ? s.tracks.slice().reverse().map((t, i) => h("div", { key: i, className: "dmtt-act-track" },
@@ -8808,8 +8848,8 @@ button.dmtt-row:active { background: var(--background-modifier-active, rgba(255,
 .dmtt-act .dmtt-ss-av { width: 36px; height: 36px; }
 .dmtt-act .dmtt-ss-l1 > b { flex: none; max-width: 40%; }
 .dmtt-act-name { color: var(--c-strong); font-weight: 500; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
-.dmtt-act-sub { font-size: 11.5px; color: var(--c-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
-.dmtt-act-tag { display: inline-flex; align-items: center; padding: 0 6px; border-radius: 99px; font-size: 10.5px; line-height: 18px; white-space: nowrap; background: var(--background-modifier-accent, rgba(255,255,255,.06)); color: var(--c-muted); }
+.dmtt-act-sub { font-size: 13px; color: var(--c-text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+.dmtt-act-tag { display: inline-flex; align-items: center; padding: 0 8px; border-radius: 99px; font-size: 11.5px; line-height: 20px; white-space: nowrap; background: var(--background-modifier-accent, rgba(255,255,255,.06)); color: var(--c-muted); }
 .dmtt-act-tag.is-green { background: rgba(35,165,90,.15); color: #5ccc7f; }
 .dmtt-act-tag.is-blue { background: rgba(88,101,242,.18); color: #a5b0ff; }
 .dmtt-act-tag.is-red { background: rgba(255,107,107,.15); color: #ff8a8a; }
