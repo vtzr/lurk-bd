@@ -404,6 +404,10 @@ const DEFAULTS = {
   vipLastSeenDMs: true,
   vipLastSeenHeader: false,
   vipLastSeenMembers: false,
+  platShow: true,
+  platDMs: true,
+  platMembers: true,
+  platHeader: true,
 
   trackMyCalls: true,
   showSnipeButton: true,
@@ -8220,6 +8224,15 @@ function settingsPages() {
       sections: [
         { items: [sw("trackMyCalls", L("Contar tempo em call com cada pessoa", "Track call time with each person"))] },
       ] },
+    { id: "platform", title: L("Plataforma", "Platform"), icon: "globe", color: "#30b0c7", summary: () => (getSettings().platShow ? L("Ligado", "On") : L("Desligado", "Off")),
+      sections: [
+        { footer: L("Mostra se a pessoa está no PC, no celular, no navegador ou no console, pra qualquer pessoa, não só VIPs. A cor de cada ícone é o status naquele aparelho. Só aparece pra quem o Discord manda o status: amigos e membros de servidores em comum. Também aparece no botão direito da pessoa.", "Shows whether someone is on PC, phone, browser or console, for anyone, not just VIPs. Each icon's color is their status on that device. Only shows for people whose status Discord sends you: friends and members of shared servers. Also shows in the person's right-click menu."), items: [
+          { ...sw("platShow", L("Mostrar plataforma ao lado do nome", "Show platform next to the name")), after: () => syncDOM() },
+          { ...sw("platDMs", L("Na lista de mensagens diretas", "In the direct messages list")), showIf: (st) => st.platShow, after: () => syncDOM() },
+          { ...sw("platMembers", L("Na lista de membros dos servidores", "In server member lists")), showIf: (st) => st.platShow, after: () => syncDOM() },
+          { ...sw("platHeader", L("No topo da conversa aberta", "At the top of the open conversation")), showIf: (st) => st.platShow, after: () => syncDOM() },
+        ] },
+      ] },
     { id: "historico", title: NAMES.snipe(), icon: "clock", color: "#ff453a",
       sections: [
         { footer: L("Mostra o que as pessoas da Lista VIP apagam ou editam, no privado e nos servidores. Usa o registro de mensagens da Lista VIP.", "Shows what people on your VIP list delete or edit, in DMs and servers. Uses the VIP list's message logging."), items: [{ ...sw("showSnipeButton", L("Botão de histórico no topo", "History button in the top bar")), after: () => syncDOM() }] },
@@ -8269,7 +8282,7 @@ function settingsPages() {
       sections: [{ items: [sw("backupEnabled", L("Backup automático", "Automatic backup")), num("backupDays", L("A cada", "Every"), 1, 60, 1, L("dias", "days")), num("backupKeep", L("Guardar", "Keep"), 1, 10, 1, L("cópias", "copies"))] }], custom: () => h(BackupSection) },
   ];
 }
-const SETTINGS_GROUPS = [["language", "alerts", "sound", "focus", "discreet"], ["privado", "mentions", "friends", "vip", "historico", "calls"], ["barra", "button", "ignored", "storage", "backup", "updates", "health"]];
+const SETTINGS_GROUPS = [["language", "alerts", "sound", "focus", "discreet"], ["privado", "mentions", "friends", "vip", "historico", "calls", "platform"], ["barra", "button", "ignored", "storage", "backup", "updates", "health"]];
 
 function SettingsScreen() {
   useBus(settingsBus, vipBus, backupBus, historyBus);
@@ -8620,6 +8633,73 @@ function userIdFromFiber(el) {
   }
   return null;
 }
+const PLAT_ORDER = ["desktop", "mobile", "web", "embedded", "vr"];
+const PLAT_COLOR = { online: "#23a55a", idle: "#f0b232", dnd: "#f23f42" };
+const PLAT_STATUS = () => ({ online: L("online", "online"), idle: L("ausente", "idle"), dnd: L("não perturbe", "do not disturb") });
+function clientStatusOf(uid) {
+  return safe(() => PresenceStore?.getState?.()?.clientStatuses?.[uid]) || safe(() => PresenceStore?.getClientStatus?.(uid)) || null;
+}
+const platList = (cs) => PLAT_ORDER.filter((p) => cs?.[p] && cs[p] !== "offline");
+const platText = (cs) => platList(cs).map((p) => `${DEVICE_PT[p] || p} (${PLAT_STATUS()[cs[p]] || cs[p]})`).join(", ");
+function platNode(cs) {
+  const span = document.createElement("span");
+  span.className = "dmtt-plat";
+  span.title = platText(cs);
+  for (const p of platList(cs)) {
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.setAttribute("viewBox", "0 0 24 24"); svg.setAttribute("width", "14"); svg.setAttribute("height", "14");
+    svg.setAttribute("fill", "none"); svg.setAttribute("stroke", PLAT_COLOR[cs[p]] || "currentColor");
+    svg.setAttribute("stroke-width", "2.2"); svg.setAttribute("stroke-linecap", "round"); svg.setAttribute("stroke-linejoin", "round");
+    const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+    path.setAttribute("d", DEVICE_ICON[p] || DEVICE_ICON.desktop);
+    svg.appendChild(path);
+    span.appendChild(svg);
+  }
+  return span;
+}
+function injectPlat(host, uid, keep) {
+  if (!host || !uid) return;
+  const cs = clientStatusOf(uid);
+  const key = platList(cs).map((p) => `${p}:${cs[p]}`).join(",");
+  let el = host.querySelector(":scope > .dmtt-plat");
+  if (!key) { el?.remove(); return; }
+  if (!el || el.dataset.k !== key) { el?.remove(); el = platNode(cs); el.dataset.k = key; host.appendChild(el); }
+  keep.add(el);
+}
+const nameHostOf = (content) => content && ([...content.querySelectorAll("div,span")].find((d) => hasClass(d, /^nameAndDecorators_/)) || content.firstElementChild);
+function placePlatforms() {
+  const s = getSettings();
+  const keep = new Set();
+  if (s.platShow) {
+    if (s.platDMs) {
+      for (const a of document.querySelectorAll('a[data-list-item-id^="private-channels-"][href^="/channels/@me/"]')) {
+        const ch = ChannelStore?.getChannel?.(a.getAttribute("href").split("/").pop());
+        if (ch?.type !== 1) continue;
+        injectPlat(nameHostOf([...a.querySelectorAll("div")].find((d) => hasClass(d, /^content_/))), ch.getRecipientId?.() || ch.recipients?.[0], keep);
+      }
+    }
+    if (s.platMembers) {
+      for (const row of document.querySelectorAll('[class*="member_"]')) {
+        if (!hasClass(row, /^member_{1,2}[0-9a-z]{5,6}$/)) continue;
+        injectPlat(nameHostOf([...row.querySelectorAll("div")].find((d) => hasClass(d, /^content_/))), userIdFromFiber(row), keep);
+      }
+    }
+    if (s.platHeader) {
+      const ch = ChannelStore?.getChannel?.(SelectedChannelStore?.getChannelId?.());
+      const uid = ch?.type === 1 ? (ch.getRecipientId?.() || ch.recipients?.[0]) : null;
+      const upperCls = upperContainerModule?.upperContainer?.split(" ")[0];
+      const upper = upperCls ? document.querySelector(`.${upperCls}`) : document.querySelector('section[class*="title_"]');
+      const h1 = upper?.querySelector("h1");
+      if (uid && h1?.parentElement && platList(clientStatusOf(uid)).length) {
+        let wrap = h1.parentElement.querySelector(":scope > .dmtt-plat-h");
+        if (!wrap) { wrap = document.createElement("span"); wrap.className = "dmtt-plat-h"; h1.insertAdjacentElement("afterend", wrap); }
+        injectPlat(wrap, uid, keep);
+        if (wrap.firstChild) keep.add(wrap);
+      }
+    }
+  }
+  for (const el of document.querySelectorAll(".dmtt-plat, .dmtt-plat-h")) if (!keep.has(el)) el.remove();
+}
 function placeLastSeen() {
   if (discreetActive()) return;
   const s = getSettings();
@@ -8665,12 +8745,13 @@ function syncDOM() {
   if (discreetActive()) {
     toolbarBtn?.remove(); snipeBtn?.remove(); friendsBtn?.remove();
     safe(() => unmountGuildBar());
-    document.querySelectorAll(".dmtt-ls, .dmtt-ls-line").forEach((n) => n.remove());
+    document.querySelectorAll(".dmtt-ls, .dmtt-ls-line, .dmtt-plat, .dmtt-plat-h").forEach((n) => n.remove());
     document.querySelectorAll(".dmtt-ls-host").forEach((n) => n.classList.remove("dmtt-ls-host"));
     return;
   }
   try { placeToolbarButton(); } catch (e) { Logger.error("toolbar", e); }
   try { placeLastSeen(); } catch (e) { Logger.error("lastseen", e); }
+  try { placePlatforms(); } catch (e) { Logger.error("platform", e); }
   try { placeGuildBar(); } catch (e) { Logger.error("guildbar", e); }
 }
 function startDOM() {
@@ -8681,7 +8762,10 @@ function startDOM() {
     domRaf = requestAnimationFrame(() => { domRaf = 0; syncDOM(); });
   });
   domObserver.observe(document.body, { childList: true, subtree: true });
+  clearInterval(platTimer);
+  platTimer = setInterval(() => { if (!discreetActive()) safe(() => placePlatforms()); }, 5000);
 }
+let platTimer = null;
 function stopDOM() {
   domObserver?.disconnect();
   domObserver = null;
@@ -8691,11 +8775,15 @@ function stopDOM() {
   snipeBtn?.remove(); snipeBtn = null;
   friendsBtn?.remove(); friendsBtn = null;
   unmountGuildBar();
-  document.querySelectorAll(".dmtt-ls, .dmtt-ls-line").forEach((n) => n.remove());
+  clearInterval(platTimer); platTimer = null;
+  document.querySelectorAll(".dmtt-ls, .dmtt-ls-line, .dmtt-plat, .dmtt-plat-h").forEach((n) => n.remove());
   document.querySelectorAll(".dmtt-ls-host").forEach((n) => n.classList.remove("dmtt-ls-host"));
 }
 
 const CSS = `
+.dmtt-plat { display: inline-flex; align-items: center; gap: 3px; margin-left: 6px; flex: none; vertical-align: middle; line-height: 0; }
+.dmtt-plat svg { display: block; }
+.dmtt-plat-h { display: inline-flex; align-items: center; margin-left: 2px; }
 .dmtt-ls { flex-shrink: 0; white-space: nowrap; font-size: 12px; line-height: 16px; font-weight: 500; color: var(--channels-default, var(--text-muted)); }
 .dmtt-ls-line { display: flex; min-width: 0; overflow: hidden; }
 .dmtt-ls-host { display: flex !important; align-items: center; min-width: 0; }
@@ -9409,8 +9497,10 @@ module.exports = class Lurk {
       const vip = isVip(id);
       const label = props.user.globalName || props.user.username;
       const call = callTotals().find((t) => t.id === id);
+      const cs = clientStatusOf(id);
       pushItems(ret, [
         ContextMenu.buildItem({ type: "separator" }),
+        platList(cs).length ? ContextMenu.buildItem({ label: L(`Plataforma: ${platText(cs)}`, `Platform: ${platText(cs)}`), disabled: true, action: () => {} }) : null,
         ContextMenu.buildItem({ label: `${NAMES.typing()}${attempts ? ` (${attempts})` : ""}`, action: () => openHistory({ userId: id }) }),
         vip ? ContextMenu.buildItem({ label: L("Ver na Lista VIP", "Open in VIP list"), action: () => openVip(id) }) : null,
         call ? ContextMenu.buildItem({ label: L(`Tempo em call juntos: ${fmtDur(call.ms)}`, `Call time together: ${fmtDur(call.ms)}`), action: () => openApp([{ type: "home" }, { type: "calls" }, { type: "callPerson", userId: id }]) }) : null,
