@@ -8701,9 +8701,9 @@ function placePlatforms() {
       const upperCls = upperContainerModule?.upperContainer?.split(" ")[0];
       const upper = upperCls ? document.querySelector(`.${upperCls}`) : document.querySelector('section[class*="title_"]');
       const h1 = upper?.querySelector("h1");
-      if (uid && h1?.parentElement && platList(clientStatusOf(uid)).length) {
-        let wrap = h1.parentElement.querySelector(":scope > .dmtt-plat-h");
-        if (!wrap) { wrap = document.createElement("span"); wrap.className = "dmtt-plat-h"; h1.insertAdjacentElement("afterend", wrap); }
+      if (uid && h1 && platList(clientStatusOf(uid)).length) {
+        let wrap = h1.querySelector(":scope > .dmtt-plat-h");
+        if (!wrap) { wrap = document.createElement("span"); wrap.className = "dmtt-plat-h"; h1.appendChild(wrap); }
         injectPlat(wrap, uid, keep);
         if (wrap.firstChild) keep.add(wrap);
       }
@@ -8796,7 +8796,8 @@ const CSS = `
 .dmtt-plat { display: inline-flex; align-items: center; gap: 4px; margin-left: 6px; flex: none; vertical-align: middle; line-height: 0; color: var(--text-muted, #949ba4); opacity: .75; }
 .dmtt-plat:hover { opacity: 1; }
 .dmtt-plat svg { display: block; }
-.dmtt-plat-h { display: inline-flex; align-items: center; margin-left: 2px; }
+.dmtt-plat-h { display: inline; white-space: nowrap; }
+.dmtt-plat-h .dmtt-plat { display: inline-flex; vertical-align: -1px; margin-left: 6px; }
 .dmtt-ls { flex-shrink: 0; white-space: nowrap; font-size: 12px; line-height: 16px; font-weight: 500; color: var(--channels-default, var(--text-muted)); }
 .dmtt-ls-line { display: flex; min-width: 0; overflow: hidden; }
 .dmtt-ls-host { display: flex !important; align-items: center; min-width: 0; }
