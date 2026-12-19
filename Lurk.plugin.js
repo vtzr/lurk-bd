@@ -8639,6 +8639,12 @@ function clientStatusOf(uid) {
   return safe(() => PresenceStore?.getState?.()?.clientStatuses?.[uid]) || safe(() => PresenceStore?.getClientStatus?.(uid)) || null;
 }
 const platList = (cs) => PLAT_ORDER.filter((p) => cs?.[p] && cs[p] !== "offline");
+const platShort = (cs) => {
+  const names = L({ desktop: "PC", mobile: "celular", web: "navegador", embedded: "console", vr: "VR" }, { desktop: "desktop", mobile: "mobile", web: "browser", embedded: "console", vr: "VR" });
+  const n = platList(cs).map((p) => names[p] || p);
+  const joined = n.length > 1 ? `${n.slice(0, -1).join(", ")} ${L("e", "and")} ${n[n.length - 1]}` : n[0];
+  return L(`No ${joined}`, `On ${joined}`);
+};
 const platText = (cs) => platList(cs).map((p) => `${DEVICE_PT[p] || p} (${PLAT_STATUS()[cs[p]] || cs[p]})`).join(", ");
 function platNode(cs) {
   const span = document.createElement("span");
@@ -9507,7 +9513,7 @@ module.exports = class Lurk {
       const cs = clientStatusOf(id);
       pushItems(ret, [
         ContextMenu.buildItem({ type: "separator" }),
-        platList(cs).length ? ContextMenu.buildItem({ label: L(`Plataforma: ${platText(cs)}`, `Platform: ${platText(cs)}`), disabled: true, action: () => {} }) : null,
+        platList(cs).length ? ContextMenu.buildItem({ label: platShort(cs), disabled: true, action: () => {} }) : null,
         ContextMenu.buildItem({ label: `${NAMES.typing()}${attempts ? ` (${attempts})` : ""}`, action: () => openHistory({ userId: id }) }),
         vip ? ContextMenu.buildItem({ label: L("Ver na Lista VIP", "Open in VIP list"), action: () => openVip(id) }) : null,
         call ? ContextMenu.buildItem({ label: L(`Tempo em call juntos: ${fmtDur(call.ms)}`, `Call time together: ${fmtDur(call.ms)}`), action: () => openApp([{ type: "home" }, { type: "calls" }, { type: "callPerson", userId: id }]) }) : null,
