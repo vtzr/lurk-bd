@@ -239,7 +239,8 @@ const CHANGELOG = [
     ["new", "refresh", "Atualização automática", "O Lurk se atualiza sozinho.", "E você escolhe se quer ver as novidades depois.", "Auto update", "Lurk updates itself.", "And you choose whether to see what's new after."],
   ] },
 ];
-const { Webpack, Patcher, React, Components, UI, DOM, ContextMenu, Logger } = new BdApi(PLUGIN);
+const { Webpack, Patcher, React, Components, UI, DOM, ContextMenu, Logger: BdLogger } = new BdApi(PLUGIN);
+const Logger = { ...BdLogger, log: (...a) => BdLogger.log(...a), warn: (...a) => BdLogger.warn(...a), info: (...a) => BdLogger.info(...a), error: (...a) => { try { recordError(typeof a[0] === "string" ? a[0] : "error", a.find((x) => x instanceof Error) || a[a.length - 1]); } catch {} BdLogger.error(...a); } };
 const RawData = {
   load: (file, key) => BdApi.Data.load(file + SUFFIX, key),
   save: (file, key, value) => BdApi.Data.save(file + SUFFIX, key, value),
@@ -287,7 +288,22 @@ const Data = {
 };
 const h = React.createElement;
 
-const safe = (fn) => { try { return fn() ?? null; } catch { return null; } };
+const errLog = { list: null, timer: null };
+function recordError(where, e) {
+  try {
+    if (!e) return;
+    const msg = String(e?.message || e).slice(0, 160);
+    const frame = String(e?.stack || "").split("\n").slice(1, 3).map((x) => x.trim().replace(/^at\s+/, "").replace(/\(?(?:[^()]*[\\/])?([^\\/()]+:\d+:\d+)\)?$/, "$1")).join(" | ").slice(0, 200);
+    const key = `${where}|${msg}|${frame}`;
+    if (!errLog.list) errLog.list = [];
+    const it = errLog.list.find((x) => x.key === key);
+    if (it) { it.n++; it.last = Date.now(); }
+    else { errLog.list.unshift({ key, where, msg, frame, n: 1, first: Date.now(), last: Date.now() }); if (errLog.list.length > 40) errLog.list.length = 40; }
+    clearTimeout(errLog.timer);
+    errLog.timer = setTimeout(() => { try { const old = Data.load(k("errorLog")) || []; const merged = [...errLog.list]; for (const o of old) if (!merged.some((x) => x.key === o.key)) merged.push(o); errLog.list = merged.slice(0, 40).map((x) => ({ ...x, v: x.v || VERSION })); Data.save(k("errorLog"), errLog.list); } catch {} }, 4000);
+  } catch {}
+}
+const safe = (fn) => { try { return fn() ?? null; } catch (e) { recordError("safe", e); return null; } };
 const store = (name) => safe(() => Webpack.getStore(name));
 const UserStore = store("UserStore");
 const ChannelStore = store("ChannelStore");
@@ -3123,18 +3139,6 @@ function notePeerUse(log, pid) {
   if (!log || !f) return;
   if (f.streamed) log.stream = true;
   if (f.video) log.video = true;
-}
-function usedFlags(x) {
-  return { streamed: !!x?.stream, video: !!x?.video };
-}
-function vipUsed(v) {
-  const evOn = (f) => (v.events || []).some((e) => e.flag === f && e.on);
-  return { streamed: !!(v.streamed || v.initial?.streamed || v.now?.streamed || evOn("streamed")), video: !!(v.video || v.initial?.video || v.now?.video || evOn("video")) };
-}
-function UsedIcons({ used }) {
-  const on = ["streamed", "video"].filter((f) => used?.[f]);
-  if (!on.length) return null;
-  return h("span", { className: "dmtt-used" }, on.map((f) => h("span", { key: f, className: `dmtt-used-ico dmtt-flag-${f}`, title: f === "streamed" ? L("Transmitiu a tela nessa call", "Shared their screen in this call") : L("Ligou a câmera nessa call", "Turned on their camera in this call") }, h(SIcon, { d: FLAG_ICON[f], size: 12 }))));
 }
 function applyVoiceFlags(sess, vs) {
   if (vipVoice.get(sess.userId) === sess) saveLiveVoiceSoon();
@@ -7339,11 +7343,6 @@ function finalFlags(v) {
   return base;
 }
 const shownFlags = (fl) => Object.keys(FLAG_ICON).filter((f) => fl[f] && !(f === "muted" && fl.deafened));
-function VoiceFlags({ v, live }) {
-  const src = live && v.now ? v.now : finalFlags(v);
-  const on = shownFlags(src);
-  return on.length ? h("span", { className: "dmtt-devices" }, on.map((f) => h(FlagIcon, { key: f, flag: f }))) : null;
-}
 function liveFlagsOf(userId) {
   const vs = normVS(safe(() => VoiceStateStore?.getVoiceStateForUser?.(userId)));
   return vs ? { muted: vs.selfMute || vs.mute, deafened: vs.selfDeaf || vs.deaf, streamed: vs.selfStream, video: vs.selfVideo } : null;
@@ -7633,7 +7632,6 @@ function VoiceFeed() {
 function VoiceFeedRow({ v, live }) {
   const [open, setOpen] = React.useState(false);
   const list = getVipList();
-  const end = live ? Date.now() : v.leftAt;
   return h("div", { className: `dmtt-cell ${open ? "is-open" : ""}` },
     h(CallCard, { v, live, title: nameOf(v.userId, list[v.userId] || {}), avatarId: v.userId, onToggle: () => setOpen(!open) }),
     open ? h(VoiceDetail, { v, live, vipId: v.userId }) : null);
@@ -7644,7 +7642,6 @@ function VoiceList({ id, sessions: list }) {
   const live = vipVoice.get(id);
   const mine = list.filter((v) => v.userId === id);
   if (!getSettings().vipTrackVoice && !mine.length) return h(Empty, { icon: "headset", title: L("Registro de calls desligado", "Call tracking is off") }, L("Ative em Ajustes › Lista VIP.", "Turn it on in Settings › VIP list."));
-  const livePeers = live ? [...new Set([...live.peers, ...usersInChannel(live.channelId)])].filter((pid) => pid !== id).map((pid) => ({ id: pid, name: nameOf(pid) })) : [];
   const total = mine.reduce((n, v) => n + (v.leftAt - v.joinedAt), 0);
   return h(React.Fragment, null,
     live ? h(Group, { header: L("Agora", "Now") }, h("div", { className: `dmtt-cell is-live ${liveOpen ? "is-open" : ""}` },
@@ -8486,6 +8483,9 @@ function healthWarn() {
 }
 function HealthList() {
   useTicker(15000);
+  const [, bump] = React.useState(0);
+  const errs = (errLog.list || safe(() => Data.load(k("errorLog"))) || []).slice(0, 20);
+  const clearErrs = () => { errLog.list = []; Data.save(k("errorLog"), []); bump((n) => n + 1); };
   const checks = healthChecks();
   const failing = checks.filter((c) => !c.ok);
   const signals = [["message", L("Mensagem", "Message")], ["typing", L("Digitação", "Typing")], ["presence", L("Mudança de status", "Status change")], ["voice", "Call"]];
@@ -8494,7 +8494,7 @@ function HealthList() {
     h("span", { className: "dmtt-row-main" }, h("span", { className: "dmtt-row-title" }, c.label), h("span", { className: "dmtt-row-sub" }, c.detail)),
     h("span", { className: "dmtt-row-detail" }, c.ok ? L("Funcionando", "Working") : c.bad ? L("Parou", "Broken") : L("Indisponível", "Unavailable")));
   const report = () => {
-    const text = [`Lurk ${VERSION}`, ...checks.map((c) => `${c.ok ? "OK " : c.bad ? "ERRO" : "FALTA"} ${c.id}`), ...signals.map(([key]) => `${key}: ${health.last[key] ? `${Math.round((Date.now() - health.last[key]) / 1000)}s` : "-"}`)].join("\n");
+    const text = [`Lurk ${VERSION}`, ...errs.map((x) => `ERR ${x.n}x ${x.where}: ${x.msg} @ ${x.frame}`), ...checks.map((c) => `${c.ok ? "OK " : c.bad ? "ERRO" : "FALTA"} ${c.id}`), ...signals.map(([key]) => `${key}: ${health.last[key] ? `${Math.round((Date.now() - health.last[key]) / 1000)}s` : "-"}`)].join("\n");
     const ok = safe(() => { window.DiscordNative.clipboard.copy(text); return true; }) || safe(() => { navigator.clipboard.writeText(text); return true; });
     toast(ok ? L("Diagnóstico copiado", "Diagnostics copied") : L("Não foi possível copiar", "Couldn't copy"), { type: ok ? "success" : "error" });
   };
@@ -8505,6 +8505,12 @@ function HealthList() {
         h("span", { className: "dmtt-row-main" }, h("span", { className: "dmtt-row-title" }, failing.length ? L(`${failing.length} de ${checks.length} com problema`, `${failing.length} of ${checks.length} with a problem`) : L("Tudo funcionando", "Everything is working")), h("span", { className: "dmtt-row-sub" }, `Lurk ${VERSION}`)))),
     failing.length ? h(Group, { header: L("Com problema", "With a problem") }, failing.map(row)) : null,
     h(Group, { header: L("Funcionando", "Working") }, checks.filter((c) => c.ok).map(row)),
+    errs.length ? h(Group, { header: L(`Erros recentes · ${errs.length}`, `Recent errors · ${errs.length}`), footer: L("Falhas internas que o Lurk contornou sozinho. Ficam só no seu computador.", "Internal failures Lurk worked around on its own. They stay on your computer.") },
+      errs.map((x) => h("div", { key: x.key, className: "dmtt-row" },
+        h("span", { className: "dmtt-health-dot is-warn", "aria-hidden": "true" }),
+        h("span", { className: "dmtt-row-main" }, h("span", { className: "dmtt-row-title" }, x.msg), h("span", { className: "dmtt-row-sub" }, [x.where, x.frame].filter(Boolean).join(" · "))),
+        h("span", { className: "dmtt-row-detail" }, `${x.n}x · ${relTime(x.last)}`))),
+      h("button", { className: "dmtt-row dmtt-row-action", onClick: clearErrs }, h("span", { className: "dmtt-row-main" }, h("span", { className: "dmtt-row-title" }, L("Limpar erros", "Clear errors"))))) : null,
     h(Group, { header: L("Últimos sinais recebidos", "Last signals received"), footer: L("Desde que o Lurk abriu. Se o Discord está em uso e nada chega há muito tempo, algo pode ter parado.", "Since Lurk started. If you're using Discord and nothing has arrived for a long time, something may have stopped.") },
       signals.map(([key, label]) => h("div", { key, className: "dmtt-row" },
         h("span", { className: "dmtt-row-main" }, h("span", { className: "dmtt-row-title" }, label)),
@@ -8981,10 +8987,6 @@ button.dmtt-row:active { background: var(--background-modifier-active, rgba(255,
 .dmtt-tag.is-ct-gray { background: rgba(142,142,147,.2); color: #aeaeb2; }
 .dmtt-alert-ico { width: 32px; height: 32px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; background: rgba(255,55,95,.16); color: #ff375f; flex: none; }
 .dmtt-alert-text { white-space: normal; }
-.dmtt-used { display: inline-flex; gap: 3px; margin-left: 6px; vertical-align: -2px; }
-.dmtt-used-ico { display: inline-flex; color: var(--c-muted); }
-.dmtt-used-ico.dmtt-flag-streamed { color: #9b84ee; }
-.dmtt-used-ico.dmtt-flag-video { color: #3ba55c; }
 .dmtt-sthumb { position: relative; display: block; width: 82px; height: 46px; border-radius: 6px; overflow: hidden; background: #000; cursor: zoom-in; box-shadow: 0 0 0 1px rgba(255,255,255,.08); }
 .dmtt-sthumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .dmtt-sthumb-dot { position: absolute; left: 5px; top: 5px; width: 7px; height: 7px; border-radius: 50%; background: #f23f42; box-shadow: 0 0 0 2px rgba(0,0,0,.45); }
