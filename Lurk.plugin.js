@@ -8274,10 +8274,10 @@ function settingsPages() {
       sections: [
         { items: [sw("trackMyCalls", L("Contar tempo em call com cada pessoa", "Track call time with each person"))] },
       ] },
-    { id: "platform", title: L("PC ou celular", "Desktop or mobile"), icon: "globe", color: "#30b0c7", summary: () => (getSettings().platShow ? L("Ligado", "On") : L("Desligado", "Off")),
+    { id: "platform", title: L("Dispositivo", "Device"), icon: "globe", color: "#30b0c7", summary: () => (getSettings().platShow ? L("Ligado", "On") : L("Desligado", "Off")),
       sections: [
-        { footer: L("Mostra em qual aparelho a pessoa está conectada: PC, celular, navegador ou console. Vale pra qualquer pessoa e sempre aparece no botão direito dela. Só funciona pra quem o Discord manda o status: amigos e membros de servidores em comum.", "Shows which device someone is connected on: desktop, mobile, browser or console. Works for anyone and always shows in their right-click menu. Only for people whose status Discord sends you: friends and members of shared servers."), items: [
-          { ...sw("platShow", L("Mostrar o aparelho ao lado do nome", "Show the device next to the name")), after: () => syncDOM() },
+        { footer: L("Mostra em qual dispositivo a pessoa está conectada: PC, celular, navegador ou console. Vale pra qualquer pessoa e sempre aparece no botão direito dela. Só funciona pra quem o Discord manda o status: amigos e membros de servidores em comum.", "Shows which device someone is connected on: desktop, mobile, browser or console. Works for anyone and always shows in their right-click menu. Only for people whose status Discord sends you: friends and members of shared servers."), items: [
+          { ...sw("platShow", L("Mostrar o dispositivo ao lado do nome", "Show the device next to the name")), after: () => syncDOM() },
           { ...sw("platDMs", L("Na lista de mensagens diretas", "In the direct messages list")), showIf: (st) => st.platShow, after: () => syncDOM() },
           { ...sw("platMembers", L("Na lista de membros dos servidores", "In server member lists")), showIf: (st) => st.platShow, after: () => syncDOM() },
           { ...sw("platHeader", L("No topo da conversa aberta", "At the top of the open conversation")), showIf: (st) => st.platShow, after: () => syncDOM() },
