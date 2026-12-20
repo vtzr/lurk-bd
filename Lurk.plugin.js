@@ -5334,11 +5334,11 @@ function Segmented({ value, onChange, options }) {
   };
   return h("div", { className: "dmtt-seg-wrap" },
     h("div", { ref, className: `dmtt-seg ${edge}`, role: "tablist", onScroll: measure, onKeyDown: onKey },
-      options.map(([v, label, n, alert]) => h("button", {
+      options.map(([v, label, n, alert, tone]) => h("button", {
         key: v, role: "tab", "aria-selected": value === v, tabIndex: value === v ? 0 : -1,
         "aria-label": n && typeof label === "string" ? `${label} (${n}${alert ? L(" novos", " new") : ""})` : undefined,
-        className: `dmtt-seg-btn ${value === v ? "is-on" : ""}`, onClick: () => onChange(v),
-      }, label, n ? h("span", { className: `dmtt-seg-n ${alert ? "is-alert" : ""}`, "aria-hidden": "true" }, n) : null))),
+        className: `dmtt-seg-btn ${value === v ? "is-on" : ""} ${tone === "live" ? "is-live" : ""}`, onClick: () => onChange(v), title: tone === "live" ? L("Tem VIP em call agora", "A VIP is in a call now") : undefined,
+      }, tone === "live" ? h("span", { className: "dmtt-seg-live", "aria-hidden": "true" }) : null, label, n ? h("span", { className: `dmtt-seg-n ${alert ? "is-alert" : ""}`, "aria-hidden": "true" }, n) : null))),
     hiddenAlert.includes("l") ? h("span", { className: "dmtt-seg-alert is-left", "aria-hidden": "true" }) : null,
     hiddenAlert.includes("r") ? h("span", { className: "dmtt-seg-alert is-right", "aria-hidden": "true" }) : null);
 }
@@ -6722,7 +6722,8 @@ function SnipeScreen({ channelId, tab: initialTab }) {
   return h(SnipeTabs, { tab, setTab, channelId, vips });
 }
 function SnipeTabs({ tab, setTab, channelId, vips }) {
-  useBus(seenBus);
+  useBus(seenBus, callBus, vipBus);
+  const inCall = [...vipVoice.values()].some((v) => v && isVip(v.userId));
   const tabCount = useTabSeen({
     messages: { keys: ["vipHist:messages"], count: () => unseenVipMsgs(seenSnap("vipHist:messages")) },
     status: { keys: ["vipHist:status"], count: () => unseenStatus(seenSnap("vipHist:status")) },
@@ -6734,7 +6735,7 @@ function SnipeTabs({ tab, setTab, channelId, vips }) {
   const opt = (v, label, total) => { const n = tabCount(v); return [v, label, n || total || null, !!n]; };
   return h(React.Fragment, null,
     h(LargeTitle, { title: NAMES.snipe(), subtitle: L("Tudo o que seus VIPs fizeram, no privado e nos servidores", "Everything your VIPs did, in DMs and servers") }),
-    h(Segmented, { value: tab, onChange: setTab, options: [opt("messages", L("Mensagens", "Messages")), opt("status", "Status"), opt("profile", L("Perfil", "Profile")), opt("calls", "Calls"), opt("acts", L("Atividade", "Activity")), ["people", L("Pessoas", "People"), vips.length]] }),
+    h(Segmented, { value: tab, onChange: setTab, options: [opt("messages", L("Mensagens", "Messages")), opt("status", "Status"), opt("profile", L("Perfil", "Profile")), [...opt("calls", "Calls"), inCall ? "live" : null], opt("acts", L("Atividade", "Activity")), ["people", L("Pessoas", "People"), vips.length]] }),
     tab === "messages" ? h(MessagesFeed, { channelId }) : tab === "status" ? h(StatusFeed) : tab === "profile" ? h(ProfileFeed, null) : tab === "calls" ? h(VoiceFeed) : tab === "acts" ? h(ActivityFeed) : h(VipPeopleList));
 }
 
@@ -8876,6 +8877,10 @@ const CSS = `
 .dmtt-seg.is-fade-left.is-fade-right { -webkit-mask-image: linear-gradient(to right, transparent, #000 36px, #000 calc(100% - 36px), transparent); mask-image: linear-gradient(to right, transparent, #000 36px, #000 calc(100% - 36px), transparent); }
 .dmtt-seg-btn { flex: 1 0 auto; display: inline-flex; align-items: center; justify-content: center; gap: 5px; height: 32px; padding: 0 10px; border: none; border-radius: 7px; background: transparent; color: var(--c-muted); font-size: 12.5px; font-weight: 500; cursor: pointer; transition: background .15s, color .15s; white-space: nowrap; }
 .dmtt-seg-btn:hover { color: var(--c-text); }
+.dmtt-seg-btn.is-live, .dmtt-seg-btn.is-live:hover, .dmtt-seg-btn.is-live.is-on { color: #23a55a; }
+.dmtt-seg-btn.is-live.is-on { background: rgba(35,165,90,.16); }
+.dmtt-seg-live { width: 7px; height: 7px; border-radius: 50%; background: #23a55a; flex: none; animation: dmtt-seg-pulse 1.6s ease-in-out infinite; }
+@keyframes dmtt-seg-pulse { 0%, 100% { box-shadow: 0 0 0 0 rgba(35,165,90,.55); } 50% { box-shadow: 0 0 0 4px rgba(35,165,90,0); } }
 .dmtt-seg-btn.is-on { background: var(--background-modifier-selected, rgba(255,255,255,.12)); color: var(--c-strong); box-shadow: 0 1px 3px rgba(0,0,0,.3); font-weight: 600; }
 .dmtt-seg-n { font-size: 11px; opacity: .85; font-variant-numeric: tabular-nums; }
 .dmtt-row2 { display: flex; flex-wrap: wrap; gap: 8px; }
