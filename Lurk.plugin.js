@@ -1571,6 +1571,13 @@ function fmtSecs(ms) {
   if (hh < 48) return `${hh}h${m % 60 ? ` ${m % 60}min` : ""}`;
   return L(`${Math.floor(hh / 24)} dias`, `${Math.floor(hh / 24)} days`);
 }
+function fmtDurSec(ms) {
+  const t = Math.max(0, Math.round(ms / 1000));
+  if (t < 60) return `${Math.max(1, t)}s`;
+  if (t >= 3600) return fmtDur(ms);
+  const m = Math.floor(t / 60), sec = t % 60;
+  return sec ? `${m}m ${String(sec).padStart(2, "0")}s` : `${m} min`;
+}
 function fmtDur(ms) {
   const m = Math.floor(ms / 60000);
   if (m < 1) return `${Math.max(1, Math.round(ms / 1000))}s`;
@@ -6843,7 +6850,7 @@ function StatusSessionRow({ ss, name }) {
           h(PlatformChips, { plat: ss.plat, live: ss.live }),
           ss.invis?.length ? h("span", { className: "dmtt-ss-tag" }, h(SIcon, { d: ICON_EYE, size: 11 }), ss.invis.length > 1 ? L(`invisível ${ss.invis.length}x`, `invisible ${ss.invis.length}x`) : L("invisível", "invisible")) : null)),
       h("span", { className: `dmtt-ss-dur ${ss.live ? "is-live" : ""}` },
-        h("span", { className: "dmtt-ss-v dmtt-num" }, dur != null ? fmtDur(dur) : "?"),
+        h("span", { className: "dmtt-ss-v dmtt-num", title: dur != null && !ss.live ? fmtDurSec(dur) : undefined }, dur != null ? (ss.live ? fmtDur(dur) : fmtDurSec(dur)) : "?"),
         h("span", { className: "dmtt-ss-c" }, L("online", "online")))),
     open ? h("div", { className: "dmtt-ss-detail" },
       [...ss.events.map((e) => ({ at: e.at, text: PRESENCE_VERB[e.to] || e.to, color: SS_COLOR[e.to], devs: e.to !== "offline" ? e.devices : null })),
@@ -8992,7 +8999,7 @@ button.dmtt-row:active { background: var(--background-modifier-active, rgba(255,
 .dmtt-cl-ft { display: flex; justify-content: flex-end; padding: 12px 4px 4px; }
 .dmtt-cl-ok { background: #5865f2; color: #fff; border: 0; border-radius: 6px; padding: 7px 18px; font-size: 13px; font-weight: 500; cursor: pointer; }
 .dmtt-cl-ok:hover { background: #4752c4; }
-.dmtt-ss { display: grid !important; grid-template-columns: 32px minmax(0,1fr) 64px; column-gap: 12px; align-items: center; text-align: left; width: 100%; }
+.dmtt-ss { display: grid !important; grid-template-columns: 32px minmax(0,1fr) 74px; column-gap: 12px; align-items: center; text-align: left; width: 100%; }
 .dmtt-ss-av { position: relative; width: 32px; height: 32px; }
 .dmtt-ss-badge { position: absolute; right: -2px; bottom: -2px; width: 11px; height: 11px; border-radius: 50%; border: 2.5px solid var(--c-fill); }
 .dmtt-ss-main { min-width: 0; display: flex; flex-direction: column; gap: 3px; }
