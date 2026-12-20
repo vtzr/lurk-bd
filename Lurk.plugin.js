@@ -405,6 +405,7 @@ const DEFAULTS = {
   datesNotifyAt: "",
   vipMaxEvents: 2000,
   vipMaxActs: 3000,
+  vipMergeOthers: false,
   vipActGames: true,
   vipActMusic: true,
   vipActOther: true,
@@ -4277,10 +4278,11 @@ function routineOf(id) {
       ...loadVip().messages.filter((m) => m.userId === id && (m.createdAt || 0) >= since).map((m) => m.createdAt),
       ...getHistory().filter((r) => r.userId === id && (r.startedAt || 0) >= since).map((r) => r.startedAt),
     ],
-    presence: loadVip().events.filter((e) => e.userId === id && e.type === "presence" && e.at >= since),
+    presence: presenceEventsFor([id]).filter((e) => e.type === "presence" && e.at >= since),
+    daily: getDaily()[id] || {},
   });
 }
-function computeRoutine({ now, weeks: u, cov, dev, talkTimes, presence }) {
+function computeRoutine({ now, weeks: u, cov, dev, talkTimes, presence, daily }) {
   const x = { cov };
   const { sum, weeks, total } = matrixOf(u);
   const hours = hourSums(sum);
@@ -4326,6 +4328,11 @@ function computeRoutine({ now, weeks: u, cov, dev, talkTimes, presence }) {
     const d = perDay.get(key) || { first: Infinity, last: 0 };
     d.first = Math.min(d.first, ss.start - key); d.last = Math.max(d.last, ss.end - key);
     perDay.set(key, d);
+  }
+  for (const [key, d] of Object.entries(daily || {})) {
+    const ks = Number(key) - DAY_SHIFT;
+    if (ks < now - FREQ_WEEKS * 7 * DAY || perDay.has(ks) || d.first == null || d.last == null) continue;
+    perDay.set(ks, { first: d.first * 1000 + DAY_SHIFT, last: d.last * 1000 + DAY_SHIFT });
   }
   const days = [...perDay.values()];
   const firstOn = days.length >= 3 ? median(days.map((d) => d.first)) : null;
@@ -6795,6 +6802,145 @@ const ICON_EYE = "M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12zM12 15a3 3 0 1
 const SS_COLOR = { online: "#23a55a", idle: "#f0b232", dnd: "#f23f42", offline: "#80848e", streaming: "#9b84ee" };
 const devKeyOf = (list) => [...new Set(list || [])].sort().join(",");
 const RECONNECT_GAP = 10000;
+const UPTIME_MERGE = 3 * 60000;
+const GAP_MIN = 10 * 60000;
+const getUptime = () => Data.load(k("uptime")) || [];
+function markUptime() {
+  const list = getUptime();
+  const now = Date.now();
+  if (list[0] && now - list[0][1] <= UPTIME_MERGE) list[0][1] = now;
+  else list.unshift([now, now]);
+  Data.save(k("uptime"), list.slice(0, 1500));
+}
+let uptimeBeat = null;
+function startUptime() { clearInterval(uptimeBeat); safe(markUptime); uptimeBeat = setInterval(() => safe(markUptime), 60000); }
+function stopUptime() { clearInterval(uptimeBeat); uptimeBeat = null; safe(markUptime); }
+const foreignCache = new Map();
+function readForeign(file) {
+  const path = Files.inPlugins(`${file}.config.json`);
+  const st = Files.stat(path);
+  if (!st) return null;
+  const c = foreignCache.get(path);
+  if (c && c.at === st.at) return c.data;
+  const data = safe(() => JSON.parse(require("fs").readFileSync(path, "utf8")));
+  foreignCache.set(path, { at: st.at, data });
+  return data;
+}
+const OTHER_SUFFIXES = ["", "_ptb", "_canary"];
+function foreignEntries(base, prefix) {
+  const own = `${base}${SUFFIX}`;
+  const ownKey = `${prefix}_${myId()}`;
+  const out = [];
+  for (const suf of OTHER_SUFFIXES) {
+    const data = readForeign(`${base}${suf}`);
+    if (!data) continue;
+    for (const [key, val] of Object.entries(data)) {
+      if (!key.startsWith(`${prefix}_`) || (`${base}${suf}` === own && key === ownKey)) continue;
+      out.push(val);
+    }
+  }
+  return out;
+}
+const mergeOn = () => !!getSettings().vipMergeOthers;
+function presenceEventsFor(ids) {
+  const want = new Set(ids);
+  const own = loadVip().events.filter((e) => want.has(e.userId) && (e.type === "presence" || e.type === "invisible"));
+  if (!mergeOn()) return own;
+  const foreign = [];
+  for (const list of foreignEntries("LurkVIPStatus", "events")) if (Array.isArray(list)) for (const e of list) if (e && want.has(e.userId) && (e.type === "presence" || e.type === "invisible")) foreign.push(e);
+  if (!foreign.length) return own;
+  const all = [...own, ...foreign].sort((a, b) => a.at - b.at);
+  const lastTo = new Map(), lastInv = new Map(), out = [];
+  for (const e of all) {
+    if (e.type === "invisible") { const p = lastInv.get(e.userId); if (p != null && Math.abs(e.at - p) < 60000) continue; lastInv.set(e.userId, e.at); out.push(e); continue; }
+    if (lastTo.get(e.userId) === e.to) continue;
+    lastTo.set(e.userId, e.to);
+    out.push(e);
+  }
+  return out.reverse();
+}
+function lurkGaps() {
+  const lists = [getUptime()];
+  if (mergeOn()) for (const l of foreignEntries("Lurk", "uptime")) if (Array.isArray(l)) lists.push(l);
+  const iv = lists.flat().filter((x) => Array.isArray(x) && x[1] >= x[0]).sort((a, b) => a[0] - b[0]);
+  const merged = [];
+  for (const [a, b] of iv) {
+    const last = merged[merged.length - 1];
+    if (last && a <= last[1] + UPTIME_MERGE) last[1] = Math.max(last[1], b);
+    else merged.push([a, b]);
+  }
+  const gaps = [];
+  for (let i = 1; i < merged.length; i++) if (merged[i][0] - merged[i - 1][1] >= GAP_MIN) gaps.push({ gap: true, start: merged[i - 1][1], end: merged[i][0] });
+  return gaps;
+}
+const DAY_SHIFT = 5 * 3600000;
+const getDaily = () => Data.load(k("vipDaily")) || {};
+function sessionSegments(ss, end) {
+  const plat = (ss.plat || []).slice().sort((a, b) => a.at - b.at);
+  if (!plat.length) return [[ss.start, end, "?"]];
+  const segs = [];
+  for (let i = 0; i < plat.length; i++) {
+    const a = Math.max(ss.start, i === 0 ? ss.start : plat[i].at), b = Math.min(end, plat[i + 1]?.at ?? end);
+    if (b > a) segs.push([a, b, devKeyOf(plat[i].devices) || "?"]);
+  }
+  return segs;
+}
+function updateDailySummary() {
+  const all = getDaily();
+  const ids = Object.keys(getVipList());
+  const evs = presenceEventsFor(ids);
+  let changed = false;
+  for (const uid of ids) {
+    const mine = evs.filter((e) => e.userId === uid && e.type === "presence");
+    if (!mine.length) continue;
+    const oldestDay = startOfDay(Math.min(...mine.map((e) => e.at)) - DAY_SHIFT) + DAY_SHIFT;
+    const days = {};
+    const dayOf = (t) => startOfDay(t - DAY_SHIFT) + DAY_SHIFT;
+    const slot = (key) => (days[key] ||= { on: 0, first: null, last: null, n: 0, dev: {} });
+    for (const ss of buildStatusSessions(mine)) {
+      if (ss.invisOnly || ss.startUnknown) continue;
+      const end = ss.live ? Date.now() : ss.endUnknown ? null : ss.end;
+      if (end == null || end <= ss.start) continue;
+      const d0 = slot(dayOf(ss.start));
+      d0.n++;
+      d0.first = d0.first == null ? ss.start - dayOf(ss.start) : Math.min(d0.first, ss.start - dayOf(ss.start));
+      const d1 = slot(dayOf(end));
+      d1.last = Math.max(d1.last || 0, end - dayOf(end));
+      for (const [a, b, dev] of sessionSegments(ss, end)) {
+        for (let t = a; t < b;) {
+          const key = dayOf(t);
+          const stop = Math.min(b, key + DAY);
+          const d = slot(key);
+          d.on += stop - t;
+          d.dev[dev] = (d.dev[dev] || 0) + (stop - t);
+          t = stop;
+        }
+      }
+      if (ss.gaps) d0.on = Math.max(0, d0.on - ss.gaps);
+    }
+    const cur = all[uid] || {};
+    for (const [key, d] of Object.entries(days)) {
+      if (Number(key) === oldestDay && cur[key]) continue;
+      const next = { on: Math.round(d.on / 1000), first: d.first == null ? null : Math.round(d.first / 1000), last: d.last == null ? null : Math.round(d.last / 1000), n: d.n, dev: Object.fromEntries(Object.entries(d.dev).map(([kk, v]) => [kk, Math.round(v / 1000)])) };
+      if (JSON.stringify(cur[key]) !== JSON.stringify(next)) { cur[key] = next; changed = true; }
+    }
+    const keys = Object.keys(cur).sort((a, b) => Number(b) - Number(a));
+    for (const kk of keys.slice(730)) { delete cur[kk]; changed = true; }
+    all[uid] = cur;
+  }
+  if (changed) Data.save(k("vipDaily"), all);
+}
+let dailyBeat = null;
+function startDaily() { clearInterval(dailyBeat); setTimeout(() => safe(updateDailySummary), 40000); dailyBeat = setInterval(() => safe(updateDailySummary), 30 * 60000); }
+function stopDaily() { clearInterval(dailyBeat); dailyBeat = null; }
+function GapRow({ g }) {
+  return h("div", { className: "dmtt-cell" },
+    h("div", { className: "dmtt-row dmtt-gap", title: L("O Discord estava fechado nesse período, então o Lurk não viu o que aconteceu", "Discord was closed during this time, so Lurk didn't see what happened") },
+      h("span", { className: "dmtt-gap-ic" }, h(SIcon, { d: "M2 2l20 20M10.6 6.1A9 9 0 0 1 21 12a9.5 9.5 0 0 1-1.7 2.6M6.6 6.6A9.5 9.5 0 0 0 3 12a9 9 0 0 0 9 6 9 9 0 0 0 5.4-1.6", size: 14 })),
+      h("span", { className: "dmtt-gap-t" }, L("Lurk fechado", "Lurk closed")),
+      h("span", { className: "dmtt-num dmtt-gap-h" }, `${fmtHM(g.start)} → ${fmtHM(g.end)}`),
+      h("span", { className: "dmtt-num dmtt-gap-d" }, fmtDur(g.end - g.start))));
+}
 function buildStatusSessions(events) {
   const byUser = new Map();
   for (const e of events) (byUser.get(e.userId) || byUser.set(e.userId, []).get(e.userId)).push(e);
@@ -6913,15 +7059,18 @@ function StatusFeed() {
   const ids = Object.keys(list);
   const [who, setWho] = useNavState("statusWho", "all");
   const [limit, setLimit] = React.useState(60);
-  const events = loadVip().events.filter((e) => ids.includes(e.userId) && (e.type === "presence" || e.type === "invisible") && (who === "all" || e.userId === who));
+  const events = presenceEventsFor(who === "all" ? ids : [who]);
   const sessions = buildStatusSessions(events);
+  const shown = sessions.slice(0, limit);
+  const oldest = shown.length ? shown[shown.length - 1].start : Date.now();
+  const items = [...shown, ...lurkGaps().filter((g) => g.end >= oldest)].sort((a, b) => b.start - a.start);
   const filter = ids.length <= 4
     ? h(Chips, { label: L("Pessoa", "Person"), value: who, onChange: setWho, options: [["all", L("Todos", "Everyone")], ...ids.map((id) => [id, nameOf(id, list[id])])] })
     : h("div", { className: "dmtt-row2" }, h("select", { className: "dmtt-select dmtt-select-wide", value: who, onChange: (e) => setWho(e.target.value) },
         h("option", { value: "all" }, L("Todos os VIPs", "All VIPs")), ids.map((id) => h("option", { key: id, value: id }, nameOf(id, list[id])))));
   return h(React.Fragment, null,
     filter,
-    sessions.length ? h(DayList, { items: sessions.slice(0, limit), getTime: (x) => x.start, render: (x) => h(Flash, { key: `${x.userId}-${x.start}`, isNew: Math.max(x.start, x.end || 0) > seenSnap("vipHist:status") }, h(StatusSessionRow, { ss: x, name: nameOf(x.userId, list[x.userId] || {}) })) })
+    sessions.length ? h(DayList, { items, getTime: (x) => x.start, render: (x) => x.gap ? h(GapRow, { key: `gap-${x.start}`, g: x }) : h(Flash, { key: `${x.userId}-${x.start}`, isNew: Math.max(x.start, x.end || 0) > seenSnap("vipHist:status") }, h(StatusSessionRow, { ss: x, name: nameOf(x.userId, list[x.userId] || {}) })) })
       : h(Empty, { icon: "sparkle", title: L("Sem mudanças de status ainda", "No status changes yet") }, L("Aparecem aqui quando os VIPs ficarem online.", "Shows up when VIPs come online.")),
     sessions.length > limit ? h("button", { className: "dmtt-more", onClick: () => setLimit(limit + 60) }, L("Mostrar mais", "Show more")) : null);
 }
@@ -8261,6 +8410,9 @@ function settingsPages() {
           { ...sw("vipLastSeenHeader", L("No topo da conversa aberta", "At the top of the open conversation")), after: () => syncDOM() },
           { ...sw("vipLastSeenMembers", L("Na lista de membros dos servidores", "In server member lists")), after: () => syncDOM() }] },
         { title: "Calls", items: [sw("vipTrackVoice", L("Registrar calls dos VIPs", "Log VIP calls"), L("Canal, quem estava, quanto tempo, mute e transmissão.", "Channel, who was there, how long, mute and screen share.")), sw("vipStreamShots", L("Salvar prévias das transmissões", "Save stream previews"), L("Guarda na galeria as prévias que o Discord gera enquanto o VIP transmite. Só funciona onde o Discord libera a prévia pra sua conta.", "Keeps the previews Discord makes while a VIP streams in the gallery. Only works where Discord offers previews to your account."))] },
+        { title: L("Outras contas", "Other accounts"), footer: L("Usa o que o Lurk registrou nas suas outras contas e no Discord PTB ou Canary pra cobrir os horários em que este Discord estava fechado. Vale pros status de quem é VIP aqui.", "Uses what Lurk logged on your other accounts and on Discord PTB or Canary to cover the times this Discord was closed. Applies to the status of your VIPs here."), items: [
+          { ...sw("vipMergeOthers", L("Juntar histórico das outras contas", "Merge history from other accounts")), after: () => { vipBus.emit(); setTimeout(() => safe(updateDailySummary), 500); } },
+        ] },
         { title: L("Atividades", "Activities"), footer: L("Liga por VIP, no perfil dele em Registrar atividades. Aqui você escolhe o que entra.", "Turn it on per VIP, in their profile under Log activities. Here you pick what's logged."), items: [
           sw("vipActGames", L("Jogos", "Games")),
           sw("vipActMusic", L("Músicas", "Music")),
@@ -9045,6 +9197,11 @@ button.dmtt-row:active { background: var(--background-modifier-active, rgba(255,
 .dmtt-cl-ft { display: flex; justify-content: flex-end; padding: 12px 4px 4px; }
 .dmtt-cl-ok { background: #5865f2; color: #fff; border: 0; border-radius: 6px; padding: 7px 18px; font-size: 13px; font-weight: 500; cursor: pointer; }
 .dmtt-cl-ok:hover { background: #4752c4; }
+.dmtt-gap { display: grid !important; grid-template-columns: 32px auto minmax(0,1fr) auto; column-gap: 12px; align-items: center; color: var(--c-muted); min-height: 0 !important; padding-top: 7px !important; padding-bottom: 7px !important; }
+.dmtt-gap-ic { width: 32px; display: flex; justify-content: center; opacity: .8; }
+.dmtt-gap-t { font-size: 12.5px; font-weight: 500; }
+.dmtt-gap-h { font-size: 12px; opacity: .85; }
+.dmtt-gap-d { font-size: 12px; text-align: right; opacity: .85; }
 .dmtt-ss { display: grid !important; grid-template-columns: 32px minmax(0,1fr) 74px; column-gap: 12px; align-items: center; text-align: left; width: 100%; }
 .dmtt-ss-av { position: relative; width: 32px; height: 32px; }
 .dmtt-ss-badge { position: absolute; right: -2px; bottom: -2px; width: 11px; height: 11px; border-radius: 50%; border: 2.5px solid var(--c-fill); }
@@ -9496,6 +9653,8 @@ module.exports = class Lurk {
     safe(() => Data.delete("typingTrace"));
     setTimeout(() => safe(() => patchGatewayTyping()), 2000);
     setTimeout(() => safe(() => startActivityWatch()), 4000);
+    safe(() => startUptime());
+    safe(() => startDaily());
 
     window.__dmttSnipeHook = snipeInterceptor;
     snipeActive = true;
@@ -9646,6 +9805,8 @@ module.exports = class Lurk {
     clearInterval(liveVoiceBeat);
     clearInterval(streamBeat);
     safe(() => stopActivityWatch());
+    safe(() => stopUptime());
+    safe(() => stopDaily());
     clearTimeout(liveVoiceTimer);
     liveVoiceTimer = null;
     for (const id of [...vipVoice.keys()]) safe(() => closeVoice(id, true));
