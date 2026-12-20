@@ -6749,7 +6749,8 @@ function ProfileFeed({ userId }) {
 function SnipeScreen({ channelId, tab: initialTab }) {
   useBus(vipBus, settingsBus, profileBus);
   const nav = useNav();
-  const [tab, setTab] = useNavState("tab", initialTab || "messages");
+  const [tab, setTabRaw] = useNavState("tab", initialTab || safe(() => Data.load(k("feedTab"))) || "messages");
+  const setTab = (v) => { setTabRaw(v); safe(() => Data.save(k("feedTab"), v)); };
   const vips = Object.keys(getVipList());
   if (!vips.length) {
     return h(React.Fragment, null, h(LargeTitle, { title: NAMES.snipe() }),
