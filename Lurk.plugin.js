@@ -8274,10 +8274,10 @@ function settingsPages() {
       sections: [
         { items: [sw("trackMyCalls", L("Contar tempo em call com cada pessoa", "Track call time with each person"))] },
       ] },
-    { id: "platform", title: L("Plataforma", "Platform"), icon: "globe", color: "#30b0c7", summary: () => (getSettings().platShow ? L("Ligado", "On") : L("Desligado", "Off")),
+    { id: "platform", title: L("PC ou celular", "Desktop or mobile"), icon: "globe", color: "#30b0c7", summary: () => (getSettings().platShow ? L("Ligado", "On") : L("Desligado", "Off")),
       sections: [
-        { footer: L("Mostra se a pessoa está no PC, no celular, no navegador ou no console, pra qualquer pessoa. Sempre aparece no botão direito da pessoa; passe o mouse no ícone pra ver o status de cada aparelho. Só pra quem o Discord manda o status: amigos e membros de servidores em comum.", "Shows whether someone is on PC, phone, browser or console, for anyone. Always in the person's right-click menu; hover an icon to see each device's status. Only for people whose status Discord sends you: friends and members of shared servers."), items: [
-          { ...sw("platShow", L("Mostrar plataforma ao lado do nome", "Show platform next to the name")), after: () => syncDOM() },
+        { footer: L("Mostra em qual aparelho a pessoa está conectada: PC, celular, navegador ou console. Vale pra qualquer pessoa e sempre aparece no botão direito dela. Só funciona pra quem o Discord manda o status: amigos e membros de servidores em comum.", "Shows which device someone is connected on: desktop, mobile, browser or console. Works for anyone and always shows in their right-click menu. Only for people whose status Discord sends you: friends and members of shared servers."), items: [
+          { ...sw("platShow", L("Mostrar o aparelho ao lado do nome", "Show the device next to the name")), after: () => syncDOM() },
           { ...sw("platDMs", L("Na lista de mensagens diretas", "In the direct messages list")), showIf: (st) => st.platShow, after: () => syncDOM() },
           { ...sw("platMembers", L("Na lista de membros dos servidores", "In server member lists")), showIf: (st) => st.platShow, after: () => syncDOM() },
           { ...sw("platHeader", L("No topo da conversa aberta", "At the top of the open conversation")), showIf: (st) => st.platShow, after: () => syncDOM() },
@@ -8684,7 +8684,6 @@ function userIdFromFiber(el) {
   return null;
 }
 const PLAT_ORDER = ["desktop", "mobile", "web", "embedded", "vr"];
-const PLAT_STATUS = () => ({ online: L("online", "online"), idle: L("ausente", "idle"), dnd: L("não perturbe", "do not disturb") });
 function clientStatusOf(uid) {
   return safe(() => PresenceStore?.getState?.()?.clientStatuses?.[uid]) || safe(() => PresenceStore?.getClientStatus?.(uid)) || null;
 }
@@ -8695,11 +8694,14 @@ const platShort = (cs) => {
   const joined = n.length > 1 ? `${n.slice(0, -1).join(", ")} ${L("e", "and")} ${n[n.length - 1]}` : n[0];
   return L(`No ${joined}`, `On ${joined}`);
 };
-const platText = (cs) => platList(cs).map((p) => `${DEVICE_PT[p] || p} (${PLAT_STATUS()[cs[p]] || cs[p]})`).join(", ");
+const platNames = (cs) => {
+  const names = L({ desktop: "PC", mobile: "Celular", web: "Navegador", embedded: "Console", vr: "VR" }, { desktop: "Desktop", mobile: "Mobile", web: "Browser", embedded: "Console", vr: "VR" });
+  return platList(cs).map((p) => names[p] || p).join(" + ");
+};
 function platNode(cs) {
   const span = document.createElement("span");
   span.className = "dmtt-plat";
-  span.title = platText(cs);
+  span.title = platNames(cs);
   for (const p of platList(cs)) {
     const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
     svg.setAttribute("viewBox", "0 0 24 24"); svg.setAttribute("width", "13"); svg.setAttribute("height", "13");
