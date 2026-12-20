@@ -3596,7 +3596,25 @@ function fmtSeen({ kind, at }) {
   return L(`${kind} desde ${pad(d.getDate())}/${pad(d.getMonth() + 1)}`, `${kind} since ${pad(d.getMonth() + 1)}/${pad(d.getDate())}`);
 }
 const fmtSeenTitle = ({ kind, at, approx }) => approx && kind === "offline" ? L(`Ficou offline enquanto o Lurk estava fechado, depois de ${fmtDM(at)}`, `Went offline while Lurk was closed, after ${fmtDM(at)}`) : approx && kind === "online" ? L(`Ficou online enquanto o Lurk estava fechado, depois de ${fmtDM(at)}`, `Came online while Lurk was closed, after ${fmtDM(at)}`) : kind === "invisible" ? L(`Aparece offline, mas teve atividade ${fmtDM(at)}`, `Shows offline, but was active ${fmtDM(at)}`) : `${kind === "offline" ? L("Offline desde", "Offline since") : L("Online desde", "Online since")} ${new Date(at).toLocaleString(dateLocale(), { weekday: "short", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}`;
+let presenceStartedAt = Date.now();
+function reconcilePresenceGaps() {
+  const statuses = safe(() => PresenceStore?.getState?.()?.statuses) || {};
+  if (!Object.keys(statuses).length) return false;
+  const evs = loadVip().events;
+  for (const id of Object.keys(getVipList())) {
+    const p = rawPresence(id);
+    if (!p?.status) continue;
+    const last = evs.find((e) => e.userId === id && e.type === "presence");
+    const nowOn = isOnlineStatus(p.status);
+    const lastOn = last ? isOnlineStatus(last.to) : false;
+    if (lastOn === nowOn || (!last && !nowOn)) continue;
+    addVipEvent({ type: "presence", userId: id, at: Date.now(), from: last?.to || "offline", to: p.status, devices: p.devices, approx: true });
+  }
+  return true;
+}
 function initPresenceCache() {
+  presenceStartedAt = Date.now();
+  setTimeout(() => { if (!safe(() => reconcilePresenceGaps())) setTimeout(() => safe(() => reconcilePresenceGaps()), 30000); }, 20000);
   presenceCache.clear();
   customStatusCache.clear();
   csPending.clear();
@@ -3648,7 +3666,8 @@ function onPresenceChange() {
       safe(() => devDiag(id, p));
       { const t = devPending.get(id); if (t) { clearTimeout(t.timer); devPending.delete(id); } }
       if (isOnlineStatus(prev.status) !== isOnlineStatus(p.status)) { markSeen2(id, isOnlineStatus(p.status)); seenChanged = true; }
-      addVipEvent({ type: "presence", userId: id, at: Date.now(), from: prev.status, to: p.status, devices: p.devices });
+      const early = Date.now() - presenceStartedAt < 45000 && prev.status === "offline";
+      addVipEvent({ type: "presence", userId: id, at: Date.now(), from: prev.status, to: p.status, devices: p.devices, ...(early ? { approx: true } : {}) });
       if (prev.status === "offline") safe(() => checkOddHour(id));
       if (prev.status === "offline" && vipFlag(id, "notifyOnline")) {
         notify({
@@ -6771,6 +6790,7 @@ function onlineMs(id, events, from) {
 const ICON_EYE = "M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z";
 const SS_COLOR = { online: "#23a55a", idle: "#f0b232", dnd: "#f23f42", offline: "#80848e", streaming: "#9b84ee" };
 const devKeyOf = (list) => [...new Set(list || [])].sort().join(",");
+const RECONNECT_GAP = 10000;
 function buildStatusSessions(events) {
   const byUser = new Map();
   for (const e of events) (byUser.get(e.userId) || byUser.set(e.userId, []).get(e.userId)).push(e);
@@ -6779,26 +6799,44 @@ function buildStatusSessions(events) {
     const asc = list.slice().sort((a, b) => a.at - b.at);
     let cur = null;
     const loose = [];
+    const finish = (endEv, opts = {}) => {
+      cur.end = opts.end ?? endEv?.at ?? null;
+      if (endEv) cur.events.push(endEv);
+      if (endEv?.approx || opts.endUnknown) cur.endUnknown = true;
+      delete cur.pendingEnd;
+      out.push(cur);
+      cur = null;
+    };
     for (const e of asc) {
       if (e.type === "invisible") { (cur ? (cur.invis ||= []) : loose).push(e); continue; }
       if (e.type !== "presence") continue;
       if (e.to !== "offline") {
-        if (!cur) cur = { userId, start: e.at, startStatus: e.to, end: null, events: [], plat: [], invis: null };
+        if (cur?.pendingEnd) {
+          const gap = e.at - cur.pendingEnd.at;
+          if (gap <= RECONNECT_GAP && !cur.pendingEnd.approx && !e.approx) { cur.gaps = (cur.gaps || 0) + gap; (cur.reconnects ||= []).push({ at: cur.pendingEnd.at, ms: gap }); cur.pendingEnd = null; }
+          else finish(cur.pendingEnd);
+        } else if (cur && e.from === "offline") {
+          finish(null, { end: cur.events[cur.events.length - 1]?.at || cur.start, endUnknown: true });
+        }
+        if (!cur) cur = { userId, start: e.at, startStatus: e.to, startApprox: !!e.approx, startUnknown: !!e.from && e.from !== "offline", end: null, events: [], plat: [], invis: null };
         cur.events.push(e);
         const devs = (e.devices || []).filter(Boolean);
         if (devs.length && devKeyOf(devs) !== devKeyOf(cur.plat[cur.plat.length - 1]?.devices)) cur.plat.push({ at: e.at, devices: devs });
         for (const c of e.devChanges || []) if (devKeyOf(c.devices) !== devKeyOf(cur.plat[cur.plat.length - 1]?.devices)) cur.plat.push({ at: c.at, devices: c.devices || [] });
-      } else if (cur) {
-        cur.end = e.at;
-        cur.events.push(e);
-        out.push(cur);
-        cur = null;
+      } else if (cur && !cur.pendingEnd) {
+        cur.pendingEnd = e;
+      } else {
+        if (cur?.pendingEnd) finish(cur.pendingEnd);
+        if (!e.from || e.from === "offline") continue;
+        out.push({ userId, start: e.at, startStatus: e.from, startUnknown: true, end: e.at, endUnknown: !!e.approx, events: [e], plat: [], invis: null });
       }
     }
+    if (cur?.pendingEnd) finish(cur.pendingEnd);
     if (cur) {
       const st = rawPresence(userId)?.status;
       cur.live = !!st && st !== "offline";
       cur.status = cur.live ? st : null;
+      if (!cur.live) cur.endUnknown = true;
       out.push(cur);
     }
     for (const e of loose) out.push({ userId, start: e.at, invisOnly: e });
@@ -6832,7 +6870,8 @@ function StatusSessionRow({ ss, name }) {
       h("span", { className: "dmtt-ss-dur" }));
   }
   const end = ss.live ? Date.now() : ss.end;
-  const dur = end ? end - ss.start : null;
+  const dur = end && !ss.startUnknown && !ss.endUnknown ? end - ss.start - (ss.gaps || 0) : null;
+  const atLeast = ss.startApprox && dur != null;
   const badge = ss.live ? (SS_COLOR[ss.status] || SS_COLOR.online) : SS_COLOR.offline;
   return h("div", { className: `dmtt-cell ${open ? "is-open" : ""}` },
     h("button", { className: "dmtt-row dmtt-ss", onClick: () => setOpen(!open) },
@@ -6841,21 +6880,24 @@ function StatusSessionRow({ ss, name }) {
         h("span", { className: "dmtt-ss-l1" },
           h("b", null, name),
           h("span", { className: "dmtt-ss-k", style: { background: SS_COLOR[ss.startStatus] || SS_COLOR.online } }),
-          h("span", { className: "dmtt-num" }, fmtHM(ss.start)),
+          ss.startUnknown ? h("span", { className: "dmtt-ss-dim", title: L("Ficou online enquanto o Lurk estava fechado", "Came online while Lurk was closed") }, "?")
+            : h("span", { className: "dmtt-num", title: ss.startApprox ? L("Já estava online quando o Lurk abriu", "Was already online when Lurk opened") : undefined }, `${ss.startApprox ? "~" : ""}${fmtHM(ss.start)}`),
           h("span", { className: "dmtt-ss-arrow" }, "→"),
           ss.live ? h("span", { className: "dmtt-ss-now" }, L("agora", "now"))
+            : ss.end && ss.endUnknown && !ss.startUnknown ? h("span", { className: "dmtt-ss-dim", title: L(`Saiu enquanto o Lurk estava fechado, depois de ${fmtHM(ss.end)}`, `Left while Lurk was closed, after ${fmtHM(ss.end)}`) }, "?")
             : ss.end ? h(React.Fragment, null, h("span", { className: "dmtt-ss-k", style: { background: SS_COLOR.offline } }), h("span", { className: "dmtt-num" }, fmtHM(ss.end)))
             : h("span", { className: "dmtt-ss-dim" }, "?")),
         h("span", { className: "dmtt-ss-l2" },
           h(PlatformChips, { plat: ss.plat, live: ss.live }),
           ss.invis?.length ? h("span", { className: "dmtt-ss-tag" }, h(SIcon, { d: ICON_EYE, size: 11 }), ss.invis.length > 1 ? L(`invisível ${ss.invis.length}x`, `invisible ${ss.invis.length}x`) : L("invisível", "invisible")) : null)),
       h("span", { className: `dmtt-ss-dur ${ss.live ? "is-live" : ""}` },
-        h("span", { className: "dmtt-ss-v dmtt-num", title: dur != null && !ss.live ? fmtDurSec(dur) : undefined }, dur != null ? (ss.live ? fmtDur(dur) : fmtDurSec(dur)) : "?"),
+        h("span", { className: "dmtt-ss-v dmtt-num", title: dur == null ? L("O Lurk estava fechado em parte dessa sessão, então o tempo exato é desconhecido", "Lurk was closed during part of this session, so the exact time is unknown") : atLeast ? L("Pelo menos isso: já estava online quando o Lurk abriu", "At least this: already online when Lurk opened") : ss.reconnects?.length ? L(`Inclui ${ss.reconnects.length} reconexão(ões) rápida(s), descontadas`, `Includes ${ss.reconnects.length} quick reconnect(s), subtracted`) : undefined }, dur != null ? `${atLeast ? "≥" : ""}${ss.live ? fmtDur(dur) : fmtDurSec(dur)}` : "?"),
         h("span", { className: "dmtt-ss-c" }, L("online", "online")))),
     open ? h("div", { className: "dmtt-ss-detail" },
       [...ss.events.map((e) => ({ at: e.at, text: PRESENCE_VERB[e.to] || e.to, color: SS_COLOR[e.to], devs: e.to !== "offline" ? e.devices : null })),
         ...ss.plat.slice(1).map((p) => ({ at: p.at, text: L(`Passou a usar ${fmtDevices(p.devices)}`, `Now on ${fmtDevices(p.devices)}`), devs: p.devices, color: "#a5b0ff" })),
-        ...(ss.invis || []).map((e) => ({ at: e.at, text: L("Visto invisível", "Seen invisible"), color: "#949ba4" }))]
+        ...(ss.invis || []).map((e) => ({ at: e.at, text: L("Visto invisível", "Seen invisible"), color: "#949ba4" })),
+        ...(ss.reconnects || []).map((r) => ({ at: r.at, text: L(`Reconectou em ${Math.max(1, Math.round(r.ms / 1000))}s`, `Reconnected in ${Math.max(1, Math.round(r.ms / 1000))}s`), color: "#949ba4" }))]
         .sort((a, b) => a.at - b.at)
         .map((x, i) => h("div", { key: i, className: "dmtt-ss-ev" }, h("span", { className: "dmtt-num dmtt-ss-dim" }, fmtHM(x.at)), h("span", { className: "dmtt-ss-k", style: { background: x.color } }), h("span", null, x.text), x.devs?.length ? h(Devices, { devices: x.devs, size: 12 }) : null)),
       h("button", { className: "dmtt-link", onClick: () => nav.push({ type: "vipPerson", userId: ss.userId }) }, L("Abrir perfil no Lurk", "Open in Lurk"))) : null);
