@@ -5150,14 +5150,14 @@ function callerOf(channelId) {
   const ch = ChannelStore?.getChannel?.(channelId);
   return (ch?.recipients || ch?.rawRecipients?.map((r) => r.id) || []).find((id) => id !== me) || null;
 }
-function setRinging(channelId, list) {
+function setRinging(channelId, list, senderId) {
   const me = myId();
   const on = Array.isArray(list) && list.includes(me);
   const had = ringing.has(channelId);
   if (on) {
     const prev = ringing.get(channelId);
     clearTimeout(prev?.timer);
-    ringing.set(channelId, { channelId, userId: callerOf(channelId) || prev?.userId || null, at: prev?.at || Date.now(), timer: setTimeout(() => { ringing.delete(channelId); liveBus.emit(); }, RING_MAX) });
+    ringing.set(channelId, { channelId, userId: senderId || callerOf(channelId) || prev?.userId || null, at: prev?.at || Date.now(), timer: setTimeout(() => { ringing.delete(channelId); liveBus.emit(); }, RING_MAX) });
   } else if (had) {
     clearTimeout(ringing.get(channelId).timer);
     ringing.delete(channelId);
@@ -5168,7 +5168,13 @@ function onCallEvent(e) {
   const channelId = e?.channelId || e?.channel_id;
   if (!channelId) return;
   if (e.type === "CALL_DELETE") return setRinging(channelId, []);
-  setRinging(channelId, e.ringing);
+  const rings = e.ongoingRings || e.ongoing_rings;
+  if (rings && typeof rings === "object" && !Array.isArray(rings)) {
+    const sender = rings[myId()];
+    return setRinging(channelId, Object.keys(rings).filter((id) => rings[id] != null), typeof sender === "string" ? sender : null);
+  }
+  const list = Array.isArray(rings) ? rings : e.ringing;
+  if (Array.isArray(list)) setRinging(channelId, list);
 }
 function onRingVoiceStates(e) {
   if (!ringing.size) return;
@@ -5181,7 +5187,7 @@ function onRingVoiceStates(e) {
   }
 }
 function scanRinging() {
-  const calls = safe(() => CallStore?.getCalls?.()) || safe(() => Object.values(CallStore?.getState?.()?.calls || {})) || [];
+  const calls = safe(() => CallStore?.getCalls?.()) || safe(() => Object.values(CallStore?.getInternalState?.()?.calls || {})) || [];
   for (const c of calls) if (c?.channelId) setRinging(c.channelId, c.ringing);
 }
 function clearRinging() {
@@ -9623,6 +9629,7 @@ const SUBS = {
   CALL_CREATE: (e) => safe(() => onCallEvent(e)),
   CALL_UPDATE: (e) => safe(() => onCallEvent(e)),
   CALL_DELETE: (e) => safe(() => onCallEvent(e)),
+  VOICE_CHANNEL_SELECT: (e) => { if (e?.channelId && ringing.has(e.channelId)) safe(() => setRinging(e.channelId, [])); },
   PRESENCE_UPDATES: onPresenceUpdates,
   PASSIVE_UPDATE_V1: onPassiveUpdate,
   PASSIVE_UPDATE_V2: onPassiveUpdate,
