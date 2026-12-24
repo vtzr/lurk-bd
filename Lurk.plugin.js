@@ -2,7 +2,7 @@
  * @name Lurk
  * @author vtzr
  * @authorLink https://github.com/vtzr
- * @version 2.19.0
+ * @version 2.20.0
  * @description See who typed to you and gave up, catch ghost pings and deleted messages, and keep an eye on your VIPs.
  * @website https://github.com/vtzr/lurk-bd
  * @source https://github.com/vtzr/lurk-bd/blob/main/Lurk.plugin.js
@@ -12,7 +12,7 @@
 
 const PLUGIN = "Lurk";
 const LEGACY = "DMTypingTracker";
-const VERSION = "2.19.0";
+const VERSION = "2.20.0";
 const REPO = "vtzr/lurk-bd";
 const RELEASE_CHANNEL = (() => {
   try {
@@ -21,7 +21,19 @@ const RELEASE_CHANNEL = (() => {
   } catch { return "stable"; }
 })();
 const SUFFIX = RELEASE_CHANNEL === "stable" ? "" : `_${RELEASE_CHANNEL}`;
-const DATA_FILES = ["Lurk", "LurkVIP", "LurkVIPStatus", "LurkVIPMessages", "LurkVIPCalls", "LurkVIPActivity", "LurkMentions", "LurkSound", "LurkBackup", "LurkCalls"];
+const DATA_FILES = ["Lurk", "LurkState", "LurkRoutine", "LurkRequests", "LurkVIP", "LurkVIPStatus", "LurkVIPMessages", "LurkVIPCalls", "LurkVIPActivity", "LurkMentions", "LurkSound", "LurkBackup", "LurkCalls"];
+function copyFile(from, to) {
+  const fs = require("fs");
+  fs.writeFileSync(to, fs.readFileSync(from, "utf8"));
+}
+function copyFolder(from, to) {
+  const fs = require("fs"), path = require("path");
+  if (!fs.existsSync(to)) fs.mkdirSync(to, { recursive: true });
+  for (const name of fs.readdirSync(from)) {
+    const a = path.join(from, name), b = path.join(to, name);
+    if (fs.statSync(a).isDirectory()) copyFolder(a, b); else copyFile(a, b);
+  }
+}
 function seedChannelData() {
   if (!SUFFIX) return;
   try {
@@ -33,13 +45,13 @@ function seedChannelData() {
       try {
         const from = path.join(dir, `${f}.config.json`);
         const to = path.join(dir, `${f}${SUFFIX}.config.json`);
-        if (fs.existsSync(from) && !fs.existsSync(to)) fs.copyFileSync(from, to);
+        if (fs.existsSync(from) && !fs.existsSync(to)) copyFile(from, to);
       } catch {}
     }
     try {
       const from = path.join(dir, "LurkArchives");
       const to = path.join(dir, `LurkArchives${SUFFIX}`);
-      if (fs.existsSync(from) && !fs.existsSync(to)) fs.cpSync(from, to, { recursive: true });
+      if (fs.existsSync(from) && !fs.existsSync(to)) copyFolder(from, to);
     } catch {}
   } catch {}
 }
@@ -52,6 +64,20 @@ const UPDATE_KEYS = [
 ];
 
 const CHANGELOG = [
+  { version: "2.20.0", items: [
+    ["new", "routine", "Tempo online por dia", "Quanto o VIP ficou online ontem ou em qualquer dia.", "Na Rotina, por semana ou mês, com os dias de recorde. Clicar em \"online hoje\" no perfil leva direto.", "Online time by day", "How long a VIP was online yesterday or on any day.", "In Routine, by week or month, with the record days. Clicking \"online today\" on the profile takes you there."],
+    ["new", "globe", "Dispositivo", "Veja se a pessoa está no PC ou no celular.", "No topo da conversa e no botão direito. Vale pra qualquer pessoa que tenha status visível. Ajustes › Dispositivo.", "Device", "See if someone is on desktop or mobile.", "At the top of the chat and on right-click. Works for anyone with a visible status. Settings › Device."],
+    ["new", "clock", "Lurk fechado", "Os horários em que o Lurk estava fechado aparecem no Status.", "Esse tempo não conta mais como online de ninguém.", "Lurk closed", "Times when Lurk was closed show up in Status.", "That time no longer counts as anyone being online."],
+    ["new", "group", "Outras contas", "Junta o status visto nas suas outras contas.", "Desligado por padrão. Ajustes › Lista VIP.", "Other accounts", "Merges the status seen on your other accounts.", "Off by default. Settings › VIP list."],
+    ["improved", "headset", "Entrada na call", "Mostra a hora certa mesmo se o Discord abriu depois.", "Antes aparecia só \"já estava\".", "Joining a call", "Shows the right time even if Discord opened later.", "It used to just say \"already there\"."],
+    ["improved", "storage", "Mais leve", "Grava bem menos no disco.", "Os dados que mudam toda hora saíram do arquivo principal e vão em blocos.", "Lighter", "Writes far less to disk.", "Data that changes all the time left the main file and is saved in batches."],
+    ["improved", "archive", "Backup completo", "Agora inclui notas, datas, atividades e perfil.", "Antes ficavam de fora.", "Full backup", "Now includes notes, dates, activities and profile.", "They used to be left out."],
+    ["improved", "status", "Tempo e bolinhas", "Durações com segundos e status igual ao do Discord.", "A aba Calls fica verde quando um VIP está em call.", "Time and dots", "Durations with seconds and Discord's own status dots.", "The Calls tab turns green when a VIP is in a call."],
+    ["fixed", "phone", "Alguém te ligando", "O ícone verde agora aparece, alinhado com os servidores.", "Clicar só abre a conversa, nunca entra na call.", "Incoming call", "The green icon now shows up, lined up with your servers.", "Clicking only opens the chat, it never joins the call."],
+    ["fixed", "eye", "Visto invisível", "Só aparece quando dá pra ter certeza.", "Quem não é seu amigo e não tem status visível era marcado por engano. Mensagem apagada por moderador também não conta mais.", "Seen invisible", "Only shows when it can be certain.", "People who aren't your friends and have no visible status were flagged by mistake. Messages deleted by a moderator no longer count either."],
+    ["fixed", "person", "Troca de conta", "Cada conta fica com os próprios dados.", "Trocar de conta sem fechar o Discord misturava alertas e contadores.", "Switching accounts", "Each account keeps its own data.", "Switching without closing Discord mixed up alerts and counters."],
+    ["fixed", "bell", "Aviso de online", "Queda rápida de conexão não gera aviso.", "Nem a sua, nem a da pessoa.", "Online alert", "A quick connection drop no longer alerts.", "Neither yours nor theirs."],
+  ] },
   { version: "2.19.0", items: [
     ["new", "sparkle", "Atividades dos VIPs", "Jogos, músicas e o que aparece em Atividade no perfil.", "Liga por pessoa no perfil do VIP. O Lurk registra ao vivo e confere a atividade recente do perfil, marcando o que a pessoa removeu ou o que o Discord não mostrou.", "VIP activities", "Games, music and anything under Activity on the profile.", "Turn it on per person on the VIP page. Lurk logs it live and checks the profile's recent activity, flagging what was removed or never shown."],
     ["new", "gallery", "Prévias de transmissão", "A prévia de quem transmite, no card e na galeria.", "Miniatura no card da call, prévia grande ao passar o mouse e histórico separado por transmissão. Só funciona onde o Discord libera a prévia pra sua conta.", "Stream previews", "The preview of who's streaming, on the card and in the gallery.", "Thumbnail on the call card, large preview on hover and history split per stream. Only works where Discord offers previews to your account."],
@@ -241,10 +267,11 @@ const CHANGELOG = [
 ];
 const { Webpack, Patcher, React, Components, UI, DOM, ContextMenu, Logger: BdLogger } = new BdApi(PLUGIN);
 const Logger = { ...BdLogger, log: (...a) => BdLogger.log(...a), warn: (...a) => BdLogger.warn(...a), info: (...a) => BdLogger.info(...a), error: (...a) => { try { recordError(typeof a[0] === "string" ? a[0] : "error", a.find((x) => x instanceof Error) || a[a.length - 1]); } catch {} BdLogger.error(...a); } };
+let sealed = false;
 const RawData = {
   load: (file, key) => BdApi.Data.load(file + SUFFIX, key),
-  save: (file, key, value) => BdApi.Data.save(file + SUFFIX, key, value),
-  delete: (file, key) => BdApi.Data.delete(file + SUFFIX, key),
+  save: (file, key, value) => { if (!sealed) BdApi.Data.save(file + SUFFIX, key, value); },
+  delete: (file, key) => { if (!sealed) BdApi.Data.delete(file + SUFFIX, key); },
 };
 const Files = (() => {
   const fs = () => require("fs");
@@ -281,11 +308,75 @@ const Files = (() => {
   };
   return api;
 })();
-const Data = {
-  load: (key) => RawData.load(PLUGIN, key),
-  save: (key, value) => RawData.save(PLUGIN, key, value),
-  delete: (key) => RawData.delete(PLUGIN, key),
+const MAIN_FILE = "Lurk";
+const GROUP_KEYS = {
+  LurkState: ["uptime", "aliveAt", "vipSeen", "vipVoiceLive", "vipInvisAct", "vipCustomStatus", "seenMap", "feedTab", "alertLog", "diagnostico", "diagFriendAction", "actWatch"],
+  LurkRoutine: ["vipFreq", "vipFreqX", "vipDaily", "vipOnline", "vipReplies"],
+  LurkRequests: ["reqProfiles", "reqPending", "reqOutgoing", "friendSnapshot", "contactBook", "appIcons"],
 };
+const GROUP_WAIT = { LurkState: 12000, LurkRoutine: 20000, LurkRequests: 6000 };
+const GROUP_OF = new Map(Object.entries(GROUP_KEYS).flatMap(([file, keys]) => keys.map((key) => [key, file])));
+const keyBase = (key) => String(key).replace(/_(\d{15,}|unknown)$/, "");
+const groups = new Map();
+function groupStore(file) {
+  let g = groups.get(file);
+  if (!g) { g = { file, obj: RawData.load(file, "data") || {}, dirty: false, timer: null }; groups.set(file, g); }
+  return g;
+}
+function flushGroup(g) {
+  clearTimeout(g.timer);
+  g.timer = null;
+  if (!g.dirty) return;
+  g.dirty = false;
+  RawData.save(g.file, "data", g.obj);
+}
+const flushGroups = () => { for (const g of groups.values()) try { flushGroup(g); } catch (e) { Logger.error("group save", e); } };
+function touchGroup(g) {
+  g.dirty = true;
+  if (!g.timer) g.timer = setTimeout(() => { try { flushGroup(g); } catch (e) { Logger.error("group save", e); } }, GROUP_WAIT[g.file] || 8000);
+}
+const Data = {
+  load: (key) => {
+    const file = GROUP_OF.get(keyBase(key));
+    if (!file) return RawData.load(MAIN_FILE, key);
+    const g = groupStore(file);
+    return key in g.obj ? g.obj[key] : RawData.load(MAIN_FILE, key);
+  },
+  save: (key, value) => {
+    if (value === undefined || sealed) return;
+    const file = GROUP_OF.get(keyBase(key));
+    if (!file) { RawData.save(MAIN_FILE, key, value); return; }
+    const g = groupStore(file);
+    g.obj[key] = value;
+    touchGroup(g);
+  },
+  delete: (key) => {
+    const file = GROUP_OF.get(keyBase(key));
+    if (file) { const g = groupStore(file); if (key in g.obj) { delete g.obj[key]; touchGroup(g); } }
+    if (RawData.load(MAIN_FILE, key) !== undefined) RawData.delete(MAIN_FILE, key);
+  },
+};
+function migrateGroups() {
+  if (!require("fs").existsSync(Files.inPlugins(`${MAIN_FILE}${SUFFIX}.config.json`))) return 0;
+  const raw = safe(() => JSON.parse(require("fs").readFileSync(Files.inPlugins(`${MAIN_FILE}${SUFFIX}.config.json`), "utf8")));
+  if (!raw) return 0;
+  const moved = Object.keys(raw).filter((key) => GROUP_OF.has(keyBase(key)));
+  if (!moved.length) return 0;
+  const files = new Set();
+  for (const key of moved) {
+    const file = GROUP_OF.get(keyBase(key));
+    const g = groupStore(file);
+    if (!(key in g.obj)) { g.obj[key] = raw[key]; g.dirty = true; }
+    files.add(file);
+  }
+  flushGroups();
+  for (const file of files) {
+    const back = safe(() => JSON.parse(require("fs").readFileSync(Files.inPlugins(`${file}${SUFFIX}.config.json`), "utf8")))?.data;
+    if (!back || moved.some((key) => GROUP_OF.get(keyBase(key)) === file && !(key in back))) return 0;
+  }
+  for (const key of moved) RawData.delete(MAIN_FILE, key);
+  return moved.length;
+}
 const h = React.createElement;
 
 const errLog = { list: null, timer: null };
@@ -299,8 +390,19 @@ function recordError(where, e) {
     const it = errLog.list.find((x) => x.key === key);
     if (it) { it.n++; it.last = Date.now(); }
     else { errLog.list.unshift({ key, where, msg, frame, n: 1, first: Date.now(), last: Date.now() }); if (errLog.list.length > 40) errLog.list.length = 40; }
-    clearTimeout(errLog.timer);
-    errLog.timer = setTimeout(() => { try { const old = Data.load(k("errorLog")) || []; const merged = [...errLog.list]; for (const o of old) if (!merged.some((x) => x.key === o.key)) merged.push(o); errLog.list = merged.slice(0, 40).map((x) => ({ ...x, v: x.v || VERSION })); Data.save(k("errorLog"), errLog.list); } catch {} }, 4000);
+    if (!errLog.timer) errLog.timer = setTimeout(flushErrors, 4000);
+  } catch {}
+}
+function flushErrors() {
+  clearTimeout(errLog.timer);
+  errLog.timer = null;
+  if (!errLog.list?.length) return;
+  try {
+    const old = Data.load(k("errorLog")) || [];
+    const merged = [...errLog.list];
+    for (const o of old) if (!merged.some((x) => x.key === o.key)) merged.push(o);
+    errLog.list = merged.slice(0, 40).map((x) => ({ ...x, v: x.v || VERSION }));
+    Data.save(k("errorLog"), errLog.list);
   } catch {}
 }
 const safe = (fn) => { try { return fn() ?? null; } catch (e) { recordError("safe", e); return null; } };
@@ -343,6 +445,23 @@ const isRest = (m) => !!m && typeof m === "object" && typeof m.get === "function
 const RestAPI = safe(() => Webpack.getModule((m) => typeof m?.get === "function" && typeof m?.getAPIBaseURL === "function"))
   || safe(() => Webpack.getModule(isRest, { searchExports: true }))
   || safe(() => Webpack.getModule((m) => isRest(m?.HTTP))?.HTTP);
+const apiState = { until: 0, hits: 0 };
+const apiPaused = () => Date.now() < apiState.until;
+async function bgGet(o) {
+  if (sealed || apiPaused() || !RestAPI?.get) { const e = new Error("paused"); e.status = 429; e.paused = true; throw e; }
+  try {
+    const r = await RestAPI.get(o);
+    apiState.hits = 0;
+    return r;
+  } catch (e) {
+    if ((e?.status || e?.statusCode) === 429) {
+      const asked = (Number(e?.body?.retry_after || e?.retry_after) || 0) * 1000;
+      apiState.hits = Math.min(apiState.hits + 1, 6);
+      apiState.until = Date.now() + Math.max(asked + 1000, 60000 * 2 ** (apiState.hits - 1)) + Math.random() * 5000;
+    }
+    throw e;
+  }
+}
 const UserFetcher = safe(() => Webpack.getModule((m) => typeof m?.getUser === "function" && typeof m?.fetchCurrentUser === "function"));
 const GatewayModule = safe(() => Webpack.getByKeys("getSocket"));
 
@@ -611,7 +730,7 @@ function afterUpdateCheck() {
   Data.save("lastVersion", VERSION);
   if (!last || cmpVer(VERSION, last) <= 0 || !changesSince(last).length) return;
   const mode = getSettings().changelogMode;
-  if (mode === "always") return setTimeout(() => showChangelog(last), 1500);
+  if (mode === "always") return later(() => showChangelog(last), 1500);
   if (mode === "never") return toast(L(`Lurk atualizado pra ${VERSION}`, `Lurk updated to ${VERSION}`), { type: "success" });
   const close = safe(() => UI.showNotice(L(`O Lurk foi atualizado pra ${VERSION}.`, `Lurk was updated to ${VERSION}.`), { type: "success", timeout: 0, buttons: [
     { label: L("Ver novidades", "See what's new"), onClick: () => { safe(() => close?.()); showChangelog(last); } },
@@ -619,23 +738,29 @@ function afterUpdateCheck() {
   if (!close) toast(L(`Lurk atualizado pra ${VERSION}`, `Lurk updated to ${VERSION}`), { type: "success" });
 }
 
-function createBus() {
+function createBus(before) {
   const listeners = new Set();
   return {
     sub(fn) { listeners.add(fn); return () => listeners.delete(fn); },
-    emit() { listeners.forEach((fn) => { try { fn(); } catch (e) { Logger.error(e); } }); },
+    emit() { before?.(); listeners.forEach((fn) => { try { fn(); } catch (e) { Logger.error(e); } }); },
   };
 }
 const Scheduler = (() => {
   const tasks = new Map();
   let timer = null;
-  const run = (fn) => { try { const r = fn(); if (r && typeof r.catch === "function") r.catch(() => {}); } catch {} };
+  const run = (name, fn) => {
+    try {
+      const r = fn();
+      if (r && typeof r.catch === "function") r.catch((e) => { if (!e?.status) recordError(`task ${name}`, e); });
+    } catch (e) { recordError(`task ${name}`, e); }
+  };
   const tick = () => {
+    if (!sameAccount()) return;
     const now = Date.now();
     for (const t of [...tasks.values()]) {
       if (now < t.next) continue;
       if (t.every) t.next = now + t.every; else tasks.delete(t.name);
-      run(t.fn);
+      run(t.name, t.fn);
     }
   };
   return {
@@ -646,9 +771,16 @@ const Scheduler = (() => {
     stop() { clearInterval(timer); timer = null; tasks.clear(); },
   };
 })();
+const lateTimers = new Set();
+function later(fn, ms) {
+  const t = setTimeout(() => { lateTimers.delete(t); if (!sealed) safe(fn)?.catch?.(() => {}); }, ms);
+  lateTimers.add(t);
+  return t;
+}
+function clearLater() { for (const t of lateTimers) clearTimeout(t); lateTimers.clear(); }
 const liveBus = createBus();
 const historyBus = createBus();
-const settingsBus = createBus();
+const settingsBus = createBus(() => { reqMemo = null; });
 const vipBus = createBus();
 const reqBus = createBus();
 const mentionBus = createBus();
@@ -662,7 +794,10 @@ function useTicker(ms) {
   React.useEffect(() => { const t = setInterval(force, ms); return () => clearInterval(t); }, []);
 }
 
-const myId = () => UserStore?.getCurrentUser?.()?.id || "unknown";
+let account = null;
+const realId = () => UserStore?.getCurrentUser?.()?.id || null;
+const myId = () => account || realId() || "unknown";
+const sameAccount = () => !!account && realId() === account;
 const k = (name) => `${name}_${myId()}`;
 
 const attemptOf = (r) => ({ startedAt: r.startedAt, lastTypingAt: r.lastTypingAt, signals: r.signals || 1, presence: r.presence || null, presenceEnd: null });
@@ -873,6 +1008,27 @@ function purgeVipData(uid) {
   if (r[uid]) { delete r[uid]; Data.save(k("vipRemoved"), r); }
   vipBus.emit();
 }
+function absorbUnknown() {
+  const lost = Data.load("profileMedia_unknown");
+  if (lost && typeof lost === "object") {
+    const pm = getProfileMedia();
+    let changed = false;
+    for (const uid of Object.keys(lost)) {
+      if (!isVip(uid)) continue;
+      for (const field of Object.keys(lost[uid] || {})) {
+        const from = Array.isArray(lost[uid][field]?.list) ? lost[uid][field].list : [];
+        const st = profileState(pm, uid, field);
+        for (const e of from) if (e?.hash && !st.list.some((x) => x.hash === e.hash)) { st.list.push(e); changed = true; }
+        st.list.sort((a, b) => (b.at || 0) - (a.at || 0));
+      }
+      delete lost[uid];
+      changed = true;
+    }
+    if (changed) Data.save(k("profileMedia"), pm);
+    if (Object.keys(lost).length) Data.save("profileMedia_unknown", lost); else Data.delete("profileMedia_unknown");
+  }
+  for (const base of ["friendSnapshot", "seenBaseline", "nameFlickerClean1", "staleFlipClean1", "uptime", "vipGuilds", "csFlickerClean2"]) if (Data.load(`${base}_unknown`) !== undefined) Data.delete(`${base}_unknown`);
+}
 function migrateOrphanVips() {
   if (Data.load(k("vipOrphansDone"))) return;
   const me = myId();
@@ -938,16 +1094,16 @@ function loadVip() {
   return vipData;
 }
 function flushVip() {
-  if (!vipData.dirty.size || !vipData.owner) return;
   clearTimeout(vipData.timer);
+  vipData.timer = null;
+  if (!vipData.dirty.size || !vipData.owner) return;
   for (const part of [...vipData.dirty]) {
     try { RawData.save(VIP_FILES[part], `${part}_${vipData.owner}`, vipData[part]); vipData.dirty.delete(part); } catch (e) { Logger.error("VIP save", e); }
   }
 }
 function saveVipSoon(...parts) {
   (parts.length ? parts : VIP_PARTS).forEach((x) => vipData.dirty.add(x));
-  clearTimeout(vipData.timer);
-  vipData.timer = setTimeout(flushVip, 1500);
+  if (!vipData.timer) vipData.timer = setTimeout(flushVip, 8000);
   vipBus.emit();
   safe(() => updateSnipeBadge());
 }
@@ -1078,6 +1234,14 @@ function scanMedia() {
       const st = Files.stat(Files.join(full, f));
       if (st?.file) files.push({ path: Files.join(full, f), size: st.size, at: st.at, profile: PROFILE_FILE.test(f) });
     }
+    const streams = Files.join(full, STREAM_SUB);
+    for (const s of Files.stat(streams)?.dir ? Files.list(streams) : []) {
+      const sdir = Files.join(streams, s);
+      for (const f of Files.stat(sdir)?.dir ? Files.list(sdir) : []) {
+        const st = Files.stat(Files.join(sdir, f));
+        if (st?.file) files.push({ path: Files.join(sdir, f), size: st.size, at: st.at, profile: false, folder: sdir });
+      }
+    }
   }
   return files;
 }
@@ -1088,9 +1252,13 @@ function enforceMediaLimit() {
   let removed = 0;
   for (const f of files) {
     if (total <= max) break;
-    try { Files.remove(f.path); total -= f.size; removed++; } catch {}
+    try { Files.remove(f.path); total -= f.size; removed++; if (f.folder && !Files.list(f.folder).length) Files.remove(f.folder); } catch {}
   }
-  if (removed) mediaBus.emit();
+  if (!removed) return;
+  const shots = getStreamShots();
+  for (const uid of Object.keys(shots)) { shots[uid] = (shots[uid] || []).filter((x) => mediaFilePath(uid, x.file)); if (!shots[uid].length) delete shots[uid]; }
+  Data.save(k("streamShots"), shots);
+  mediaBus.emit();
 }
 const mediaUsage = () => scanMedia().reduce((n, f) => n + f.size, 0) + scanProfileMedia().reduce((n, f) => n + f.size, 0);
 const getProfileMedia = () => Data.load(k("profileMedia")) || {};
@@ -1223,17 +1391,17 @@ function profileMediaFile(uid, field, hash) {
 const MIME = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", webp: "image/webp", bmp: "image/bmp", avif: "image/avif", mp4: "video/mp4", mov: "video/quicktime", webm: "video/webm", m4v: "video/mp4", mkv: "video/x-matroska" };
 function useLocalUrl(full, active = true) {
   const [url, setUrl] = React.useState(null);
+  const held = React.useRef(null);
+  const swap = (next) => { const old = held.current; held.current = next || null; setUrl(next); if (old && old !== next) URL.revokeObjectURL(old); };
   React.useEffect(() => {
-    if (!full || !active) return undefined;
+    if (!full || !active) { if (held.current) swap(null); return undefined; }
     let alive = true;
-    let made = null;
     Files.read(full).then((buf) => {
-      if (!alive) return;
-      made = URL.createObjectURL(new Blob([buf], { type: MIME[extOf(full)] || "application/octet-stream" }));
-      setUrl(made);
-    }, () => { if (alive) setUrl(false); });
-    return () => { alive = false; if (made) URL.revokeObjectURL(made); };
+      if (alive) swap(URL.createObjectURL(new Blob([buf], { type: MIME[extOf(full)] || "application/octet-stream" })));
+    }, () => { if (alive) swap(false); });
+    return () => { alive = false; };
   }, [full, active]);
+  React.useEffect(() => () => { if (held.current) URL.revokeObjectURL(held.current); held.current = null; }, []);
   return url;
 }
 function useVisible() {
@@ -1411,10 +1579,11 @@ function deleteArchive(entry) {
 const fmtBytes = (n) => (n > 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
 const archivePeriod = (a) => { const f = (ms) => { const d = new Date(ms); return L(`${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()}`, `${pad(d.getMonth() + 1)}/${pad(d.getDate())}/${d.getFullYear()}`); }; return isoDay(a.from) === isoDay(a.to) ? f(a.from) : `${f(a.from)} – ${f(a.to)}`; };
 function applyStorageMigration() {
-  if (Data.load(k("storageV2"))) return;
+  if (Data.load("storageV2") || Data.load(k("storageV2"))) { if (!Data.load("storageV2")) Data.save("storageV2", Date.now()); return; }
   const cur = Data.load("settings") || {};
   Data.save("settings", { ...cur, vipMaxMessages: 2000 });
   settingsCache = null;
+  Data.save("storageV2", Date.now());
   Data.save(k("storageV2"), Date.now());
 }
 function enforceLimits() {
@@ -1510,8 +1679,8 @@ async function addVipById(input) {
 const diag = { version: VERSION, guildBar: null, toolbar: null, openDM: null, typingEvents: [] };
 let diagTimer = null;
 function saveDiag() {
-  clearTimeout(diagTimer);
-  diagTimer = setTimeout(() => { try { Data.save("diagnostico", { ...diag, at: new Date().toISOString() }); } catch {} }, 3000);
+  if (diagTimer) return;
+  diagTimer = setTimeout(() => { diagTimer = null; try { Data.save("diagnostico", { ...diag, at: new Date().toISOString() }); } catch {} }, 60000);
 }
 function outline(el, depth = 0) {
   if (!el) return null;
@@ -1793,15 +1962,13 @@ const patchMenu = (id, fn) => { const undo = ContextMenu.patch(id, fn); health.m
 const healthMark = (key) => { health.last[key] = Date.now(); };
 const ALERT_MAX = 300;
 let alertCache = null;
-let alertTimer = null;
 const getAlerts = () => (alertCache ??= Data.load(k("alertLog")) || []);
-function flushAlerts() { clearTimeout(alertTimer); alertTimer = null; if (alertCache) Data.save(k("alertLog"), alertCache); }
+function flushAlerts() { if (alertCache) Data.save(k("alertLog"), alertCache); }
 function logAlert(a) {
   const list = getAlerts();
   list.unshift(a);
   if (list.length > ALERT_MAX) list.length = ALERT_MAX;
-  clearTimeout(alertTimer);
-  alertTimer = setTimeout(flushAlerts, 2000);
+  flushAlerts();
   alertBus.emit();
 }
 const alertBus = { subs: new Set(), emit() { for (const f of this.subs) safe(f); } };
@@ -1872,12 +2039,11 @@ function guildInfo(ch) {
 }
 
 let invisCache = null;
-let invisTimer = null;
 const getInvisAct = () => (invisCache ??= Data.load(k("vipInvisAct")) || {});
-function saveInvisSoon() { if (invisTimer) return; invisTimer = setTimeout(() => { invisTimer = null; Data.save(k("vipInvisAct"), getInvisAct()); }, 3000); }
+function saveInvisSoon() { Data.save(k("vipInvisAct"), getInvisAct()); }
 function clearInvisible(uid) { const a = getInvisAct(); if (a[uid]) { delete a[uid]; saveInvisSoon(); } }
 function invisibleAt(uid) {
-  if (!isVip(uid) || rawPresence(uid)?.status !== "offline") return null;
+  if (!isVip(uid) || rawPresence(uid)?.status !== "offline" || !presenceTrusted(uid)) return null;
   if (vipVoice.has(uid)) return Date.now();
   return getInvisAct()[uid] || null;
 }
@@ -1898,6 +2064,20 @@ function invisViaText(e, cap) {
     extra = still ? L(` · há ${fmtDur(Date.now() - e.at)}, ainda em call`, ` · for ${fmtDur(Date.now() - e.at)}, still in the call`) : L(` · por ${fmtDur(e.until - e.at)}`, ` · for ${fmtDur(e.until - e.at)}`);
   }
   return (cap ? up : low) + where + extra;
+}
+function cleanFalseInvisible() {
+  if (Data.load(k("falseInvis1"))) return;
+  const d = loadVip();
+  const near = 6 * 3600000;
+  const seen = new Map();
+  for (const e of d.events) if (e.type === "presence") (seen.get(e.userId) || seen.set(e.userId, []).get(e.userId)).push(e.at);
+  const keep = d.events.filter((e) => {
+    if (e.type !== "invisible") return true;
+    if (e.via === "delete" && e.where) return false;
+    return isFriendOf(e.userId) || (seen.get(e.userId) || []).some((at) => Math.abs(at - e.at) <= near);
+  });
+  if (keep.length !== d.events.length) { d.events = keep; saveVipSoon("events"); }
+  Data.save(k("falseInvis1"), Date.now());
 }
 function mergeInvisibleCallEvents(force) {
   if (!force && Data.load(k("invisMerged1"))) return;
@@ -1923,7 +2103,7 @@ function mergeInvisibleCallEvents(force) {
 function checkInvisible(userId, via, where) {
   if (!isVip(userId)) return;
   const p = rawPresence(userId);
-  if (!p || p.status !== "offline") return;
+  if (!p || p.status !== "offline" || !presenceTrusted(userId) || Date.now() < presenceHold) return;
   getInvisAct()[userId] = Date.now();
   saveInvisSoon();
   safe(() => placeLastSeen());
@@ -1954,7 +2134,7 @@ function onRawTyping(d) {
   const channelId = d?.channel_id, userId = d?.user_id;
   if (!channelId || !userId || d.guild_id || userId === myId()) return;
   const key = `${channelId}:${userId}`;
-  setTimeout(() => {
+  later(() => {
     if (Date.now() - (typingSeen.get(key) || 0) < 2000) return;
     onTypingStart({ type: "TYPING_START", channelId, userId, viaGateway: true });
   }, 250);
@@ -1984,7 +2164,11 @@ function onTypingStart(action) {
   try {
     const { channelId, userId } = action || {};
     if (!channelId || !userId || userId === myId()) return;
-    typingSeen.set(`${channelId}:${userId}`, Date.now());
+    if (!action.guildId) {
+      if (typingSeen.size > 300) for (const [key, at] of typingSeen) if (Date.now() - at > 10000) typingSeen.delete(key);
+      if (typingSeen.size > 900) typingSeen.clear();
+      typingSeen.set(`${channelId}:${userId}`, Date.now());
+    }
     { const fw = flashWatch.get(`${channelId}:${userId}`); if (fw) { clearTimeout(fw.timer); flashWatch.delete(`${channelId}:${userId}`); } }
     if (isVip(userId) && !isIgnoredPlace(channelId, action.guildId) && getInvisAct()[userId] && rawPresence(userId)?.status === "offline") { getInvisAct()[userId] = Date.now(); saveInvisSoon(); }
     const info = classify(channelId, userId);
@@ -2052,7 +2236,7 @@ function onMessageCreate(action) {
     const channelId = action.channelId || msg.channel_id;
     const userId = msg.author.id;
     const key = `${channelId}:${userId}`;
-    if (sessions.has(key)) { flashWatch.delete(key); endSession(key, false, "sent"); }
+    if (sessions.has(key)) { clearTimeout(flashWatch.get(key)?.timer); flashWatch.delete(key); endSession(key, false, "sent"); }
     else {
       checkFlash(key);
       const pend = pendingSent.get(key);
@@ -2146,7 +2330,7 @@ function markDeleted(ids) {
   const d = loadVip();
   let changed = false;
   for (const m of d.messages) {
-    if (!m.deletedAt && ids.includes(m.id)) { m.deletedAt = Date.now(); changed = true; safe(() => checkInvisible(m.userId, "delete", m.guildId && m.channelName ? `#${m.channelName}` : null)); }
+    if (!m.deletedAt && ids.includes(m.id)) { m.deletedAt = Date.now(); changed = true; if (!m.guildId) safe(() => checkInvisible(m.userId, "delete", null)); }
   }
   if (changed) saveVipSoon("messages");
 }
@@ -2272,7 +2456,8 @@ const reactBus = createBus();
 let reactCache = null;
 let reactTimer = null;
 const getVipReactions = () => (reactCache ??= Data.load(k("vipReactions")) || []);
-function saveReactionsSoon() { reactBus.emit(); vipBus.emit(); if (reactTimer) return; reactTimer = setTimeout(() => { reactTimer = null; Data.save(k("vipReactions"), getVipReactions().slice(0, REACT_MAX)); }, 1500); }
+function saveReactionsSoon() { reactBus.emit(); vipBus.emit(); if (reactTimer) return; reactTimer = setTimeout(flushReactions, 3000); }
+function flushReactions() { if (!reactTimer) return; clearTimeout(reactTimer); reactTimer = null; Data.save(k("vipReactions"), getVipReactions().slice(0, REACT_MAX)); }
 function recordVipReaction(a) {
   const s = getSettings();
   if (!s.vipRecordMessages || !isVip(a.userId) || isIgnoredPlace(a.channelId, a.guildId)) return;
@@ -2406,7 +2591,7 @@ async function captureStream(v) {
   if (!key || !RestAPI?.get) return;
   let res;
   try {
-    res = await RestAPI.get({ url: `/streams/${encodeURIComponent(key)}/preview`, query: { version: Date.now() }, oldFormErrors: true });
+    res = await bgGet({ url: `/streams/${encodeURIComponent(key)}/preview`, query: { version: Date.now() }, oldFormErrors: true });
   } catch (e) {
     const st = Number(e?.status) || 0;
     if (st === 403 || st === 451 || st === 401) { streamState.blockedUntil = Date.now() + 6 * 3600000; streamState.status = { ok: false, at: Date.now(), code: st }; streamBus.emit(); }
@@ -2421,7 +2606,7 @@ async function captureStream(v) {
   const full = (() => { try { const x = new URL(url); ["width", "height", "quality"].forEach((q) => x.searchParams.delete(q)); return x.toString(); } catch { return url; } })();
   let bytes = await fetchBytes(full, 20 * 1048576).catch(() => null);
   if (!bytes?.length && full !== url) bytes = await fetchBytes(url, 20 * 1048576).catch(() => null);
-  if (!bytes?.length) return;
+  if (!bytes?.length || sealed) return;
   const sig = bytesSig(bytes);
   streamState.lastUrl.set(uKey, normUrl(url));
   const prev = streamState.last.get(v.userId);
@@ -2454,7 +2639,7 @@ async function captureStream(v) {
 }
 async function streamTick() {
   const s = getSettings();
-  if (!s.vipStreamShots || !s.mediaSave || streamState.busy || Date.now() < streamState.blockedUntil) return;
+  if (!sameAccount() || !s.vipStreamShots || !s.mediaSave || streamState.busy || Date.now() < streamState.blockedUntil) return;
   const live = [...vipVoice.values()].filter((v) => v?.now?.streamed && isVip(v.userId));
   for (const key of [...streamState.lastUrl.keys()]) if (!live.some((v) => key === `${v.userId}|${streamStartOf(v)}`)) streamState.lastUrl.delete(key);
   if (!live.length) return;
@@ -2556,7 +2741,7 @@ function observeActivities(uid, activities, at = Date.now()) {
   }
 }
 function actBeatTick() {
-  if (!actOn()) return;
+  if (!sameAccount() || !actOn()) return;
   const now = Date.now();
   for (const id of Object.keys(getVipList()).filter(actOnFor)) {
     const raw = rawActivities.get(id);
@@ -2602,7 +2787,7 @@ async function syncOutbox(uid) {
   if (!actOnFor(uid) || !RestAPI?.get) return;
   let entries;
   try {
-    const res = await RestAPI.get({ url: `/content-inventory/users/${uid}/outbox`, oldFormErrors: true });
+    const res = await bgGet({ url: `/content-inventory/users/${uid}/outbox`, oldFormErrors: true });
     entries = Array.isArray(res?.body?.entries) ? res.body.entries : null;
   } catch { return; }
   if (!entries) return;
@@ -2646,7 +2831,7 @@ let actBeat = null, actSyncBeat = null, actSyncIdx = 0;
 function startActivityWatch() {
   clearInterval(actBeat); clearInterval(actSyncBeat);
   actBeat = setInterval(() => safe(actBeatTick), 60000);
-  setTimeout(() => safe(actBeatTick), 3000);
+  later(actBeatTick, 3000);
   actSyncBeat = setInterval(() => {
     if (!actOn()) return;
     const ids = Object.keys(getVipList()).filter(actOnFor);
@@ -2676,7 +2861,7 @@ function appIconOf(id) {
   appIconCache.set(id, null);
   appIconQueue.add(id);
   clearTimeout(appIconTimer);
-  appIconTimer = setTimeout(fetchAppIcons, 400);
+  appIconTimer = later(fetchAppIcons, 400);
   return null;
 }
 async function fetchAppIcons() {
@@ -2685,7 +2870,7 @@ async function fetchAppIcons() {
   if (!ids.length || !RestAPI?.get) return;
   let list = null;
   try {
-    const res = await RestAPI.get({ url: "/applications/public", query: { application_ids: ids }, oldFormErrors: true });
+    const res = await bgGet({ url: "/applications/public", query: { application_ids: ids }, oldFormErrors: true });
     list = Array.isArray(res?.body) ? res.body : null;
   } catch {}
   const saved = Data.load(k("appIcons")) || {};
@@ -2697,7 +2882,7 @@ async function fetchAppIcons() {
   }
   if (list) Data.save(k("appIcons"), saved);
   appIconBus.emit();
-  if (appIconQueue.size) appIconTimer = setTimeout(fetchAppIcons, 1500);
+  if (appIconQueue.size) appIconTimer = later(fetchAppIcons, 1500);
 }
 function ActCover({ s, size = 40 }) {
   useBus(appIconBus);
@@ -2777,7 +2962,7 @@ function startLiveVoiceBeat() {
   liveVoiceBeat = setInterval(() => { if (vipVoice.size) safe(saveLiveVoice); }, 30000);
   clearInterval(streamBeat);
   streamBeat = setInterval(() => { streamTick().catch(() => {}); }, 60000);
-  setTimeout(() => { streamTick().catch(() => {}); }, 8000);
+  later(() => streamTick(), 8000);
 }
 function dropCutRecord(userId, joinedAt) {
   const d = loadVip();
@@ -2870,8 +3055,10 @@ function openVoice(userId, vs, already) {
   }
   const now = Date.now();
   const present = usersInChannel(vs.channelId).filter((id) => id !== userId && id !== undefined);
+  const lastLeft = loadVip().voice.find((x) => x.userId === userId)?.leftAt || 0;
+  const real = already && vs.connectedAt && now - vs.connectedAt > 5000 && vs.connectedAt >= lastLeft ? vs.connectedAt : null;
   const sess = {
-    userId, ...placeOf(vs.guildId, vs.channelId), joinedAt: now, already: !!already,
+    userId, ...placeOf(vs.guildId, vs.channelId), joinedAt: real || now, already: !!already && !real, ...(real ? { byDiscord: true } : {}),
     peers: new Set(present),
     peerLog: Object.fromEntries(present.map((id) => { const l = { joinedAt: now, leftAt: null, already: true }; notePeerUse(l, id); return [id, l]; })),
     events: [],
@@ -2976,7 +3163,7 @@ function startAfterWatch(rec) {
   rec.watchUntil = rec.leftAt + AFTER_WATCH;
   const key = `${rec.userId}:${rec.joinedAt}`;
   afterWatch.set(key, rec);
-  setTimeout(() => safe(() => finishAfterWatch(key)), AFTER_WATCH + 1000);
+  later(() => finishAfterWatch(key), AFTER_WATCH + 1000);
 }
 function checkAfterWatch(uid, channelId) {
   for (const [key, rec] of [...afterWatch]) {
@@ -3047,7 +3234,13 @@ function normVS(vs) {
     selfMute: !!pick("selfMute", "self_mute"), selfDeaf: !!pick("selfDeaf", "self_deaf"),
     selfStream: !!pick("selfStream", "self_stream"), selfVideo: !!pick("selfVideo", "self_video"),
     sessionId: pick("sessionId", "session_id") || null,
+    connectedAt: connectedMs(pick("connectedAt", "connected_at")),
   };
+}
+function connectedMs(v) {
+  const raw = v instanceof Date ? v.getTime() : typeof v === "string" && !/^\d+$/.test(v) ? Date.parse(v) : Number(v);
+  const ms = raw > 0 && raw < 1e11 ? raw * 1000 : raw;
+  return ms > Date.now() - 7 * DAY && ms <= Date.now() + 60000 ? Math.min(ms, Date.now()) : null;
 }
 
 function mergedVS(raw) {
@@ -3065,7 +3258,7 @@ function onPassiveUpdate(a) {
   if (passiveDiag.last) passiveDiag.gaps = [now - passiveDiag.last, ...passiveDiag.gaps].slice(0, 20);
   passiveDiag.n++; passiveDiag.last = now;
   if (passiveDiag.n % 10 === 1) { diag.passive = { n: passiveDiag.n, type: a?.type || null, keys: Object.keys(a || {}).slice(0, 12), gapsS: passiveDiag.gaps.map((g) => Math.round(g / 1000)) }; saveDiag(); }
-  setTimeout(() => safe(() => syncVipVoice()), 0);
+  later(() => syncVipVoice(), 0);
 }
 function reconcilePeers(v) {
   const here = new Set(usersInChannel(v.channelId).filter((id) => id && id !== v.userId));
@@ -3083,7 +3276,7 @@ function onVoiceStates(action) {
   for (const raw of action?.voiceStates || []) { const g = raw?.guildId || raw?.guild_id; if (g) liveVoiceAt.set(g, Date.now()); }
   if (!diag.voiceSample && action?.voiceStates?.[0]) { diag.voiceSample = Object.keys(action.voiceStates[0]); saveDiag(); }
   const list = action?.voiceStates || [];
-  setTimeout(() => { processVoiceStates(list); safe(() => processMyCall(list)); }, 0);
+  later(() => { processVoiceStates(list); safe(() => processMyCall(list)); }, 0);
 }
 function processVoiceStates(list) {
   try {
@@ -3098,14 +3291,15 @@ function processVoiceStates(list) {
         if (uid === v.userId) continue;
         const log = (v.peerLog ||= {});
         if (vs.channelId && vs.channelId === v.channelId) {
+          vipBus.emit();
           v.peers.add(uid);
           if (!log[uid] || log[uid].leftAt) log[uid] = { ...(log[uid] || {}), joinedAt: log[uid]?.joinedAt || Date.now(), leftAt: null, rejoined: !!log[uid] };
           if (vs.selfStream) log[uid].stream = true;
           if (vs.selfVideo) log[uid].video = true;
         } else if (log[uid] && !log[uid].leftAt) {
           log[uid].leftAt = Date.now();
+          vipBus.emit();
         }
-        vipBus.emit();
       }
       if (!isVip(uid)) continue;
       const cur = vipVoice.get(uid);
@@ -3211,11 +3405,12 @@ function subscribeVipGuilds() {
   } catch (e) { diag.subscribe = { error: String(e?.message || e) }; saveDiag(); }
 }
 function scheduleSubscribe() {
-  setTimeout(subscribeVipGuilds, 1500);
-  setTimeout(subscribeVipGuilds, 8000);
+  later(subscribeVipGuilds, 1500);
+  later(subscribeVipGuilds, 8000);
 }
 
 const BACKUP_FILE = "LurkBackup";
+const BACKUP_EXTRA = ["vipNotes", "vipDates", "vipDaily", "vipOnline", "vipProfileLog", "vipIdentity", "vipReactions", "vipReplies", "vipFreq", "vipFreqX", "vipRemoved", "vipGuilds", "profileWatch", "profileWatchSnap", "removedFriends", "declinedReqs", "reqDeclinedSent", "spamGuilds", "spamSticky", "contactBook", "profileMedia", "streamShots", "archives", "seenMap", "uptime"];
 const getBackups = () => safe(() => RawData.load(BACKUP_FILE, `list_${myId()}`)) || [];
 function collectBackup() {
   flushVip(); flushMentions(); flushCalls();
@@ -3227,6 +3422,7 @@ function collectBackup() {
       vip: Data.load(k("vip")) || {}, reqCanceled: Data.load(k("reqCanceled")) || [], reqPending: Data.load(k("reqPending")) || {},
       vipEvents: v.events, vipMessages: v.messages, vipVoice: v.voice, mentions: m.events,
       calls: c.sessions, callTotals: c.totals, firstContacts: Data.load(k("firstContacts")) || [], knownContacts: Data.load(k("knownContacts")) || [],
+      vipActs: v.acts, extra: Object.fromEntries(BACKUP_EXTRA.map((key) => [key, Data.load(k(key))]).filter(([, val]) => val !== undefined && val !== null)),
     },
   };
 }
@@ -3253,6 +3449,9 @@ function restoreBackup(b) {
   RawData.save(VIP_FILES.events, `events_${me}`, D.vipEvents || []);
   RawData.save(VIP_FILES.messages, `messages_${me}`, D.vipMessages || []);
   RawData.save(VIP_FILES.voice, `voice_${me}`, D.vipVoice || []);
+  if (Array.isArray(D.vipActs)) RawData.save(VIP_FILES.acts, `acts_${me}`, D.vipActs);
+  for (const [key, val] of Object.entries(D.extra || {})) if (BACKUP_EXTRA.includes(key)) Data.save(k(key), val);
+  reactCache = freqCache = freqXCache = replyCache = seenMapCache = gapMemo = null;
   RawData.save(MENTION_FILE, `events_${me}`, D.mentions || []);
   RawData.save(CALL_FILE, `sessions_${me}`, D.calls || []);
   RawData.save(CALL_FILE, `totals_${me}`, D.callTotals || totalsFromSessions(D.calls || []));
@@ -3451,6 +3650,9 @@ function deviceChangeText(e) {
 }
 const customStatusCache = new Map();
 const rawActivities = new Map();
+const presenceHeard = new Map();
+const HEARD_TTL = 15 * 60000;
+const presenceTrusted = (id) => !!isFriendOf(id) || Date.now() - (presenceHeard.get(id) || 0) < HEARD_TTL;
 function csFrom(acts) {
   const cs = (acts || []).find((a) => a && (a.type === 4 || a.id === "custom"));
   if (!cs) return null;
@@ -3470,7 +3672,9 @@ function onPresenceUpdates(a) {
     const list = Array.isArray(a?.updates) ? a.updates : a?.user ? [a] : [];
     for (const u of list) {
       const id = u?.user?.id || u?.userId;
-      if (!id || !isVip(id) || !Array.isArray(u.activities)) continue;
+      if (!id || !isVip(id)) continue;
+      presenceHeard.set(id, Date.now());
+      if (!Array.isArray(u.activities)) continue;
       rawActivities.set(id, { at: Date.now(), activities: u.activities });
       safe(() => observeActivities(id, u.activities));
       if (!diag.csRaw) { diag.csRaw = { at: new Date().toISOString(), types: u.activities.map((x) => x?.type), hasCs: !!csFrom(u.activities) }; saveDiag(); }
@@ -3488,13 +3692,13 @@ function csObserve(id, cur, away) {
   const pend = csPending.get(id);
   if (!cur) {
     if (pend) {
-      if (!pend.onlineSince) { pend.onlineSince = Date.now(); setTimeout(() => safe(() => csConfirm(id)), CS_CONFIRM + 1000); }
+      if (!pend.onlineSince) { pend.onlineSince = Date.now(); later(() => csConfirm(id), CS_CONFIRM + 1000); }
       return null;
     }
     if (!known) { customStatusCache.set(id, null); return { save: true }; }
     if (!prev) return null;
     csPending.set(id, { prev, since: Date.now(), onlineSince: Date.now(), away: !!away });
-    setTimeout(() => safe(() => csConfirm(id)), CS_CONFIRM + 1000);
+    later(() => csConfirm(id), CS_CONFIRM + 1000);
     return null;
   }
   const base = pend ? pend.prev : prev;
@@ -3619,7 +3823,7 @@ function reconcilePresenceGaps() {
 }
 function initPresenceCache() {
   presenceStartedAt = Date.now();
-  setTimeout(() => { if (!safe(() => reconcilePresenceGaps())) setTimeout(() => safe(() => reconcilePresenceGaps()), 30000); }, 20000);
+  later(() => { if (!safe(() => reconcilePresenceGaps())) later(() => reconcilePresenceGaps(), 30000); }, 20000);
   presenceCache.clear();
   customStatusCache.clear();
   csPending.clear();
@@ -3647,7 +3851,16 @@ function initPresenceCache() {
   saveDiag();
   safe(() => initSeen());
 }
+let presenceHold = 0;
+function settlePresence() {
+  presenceHold = 0;
+  for (const id of Object.keys(getVipList())) { const p = rawPresence(id); if (p) presenceCache.set(id, p); }
+  reconcilePresenceGaps();
+  safe(() => initSeen());
+  safe(() => placeLastSeen());
+}
 function onPresenceChange() {
+  if (!sameAccount() || Date.now() < presenceHold) return;
   healthMark("presence");
   let seenChanged = false;
   const statusEvs = [];
@@ -3673,8 +3886,10 @@ function onPresenceChange() {
       if (isOnlineStatus(prev.status) !== isOnlineStatus(p.status)) { markSeen2(id, isOnlineStatus(p.status)); seenChanged = true; }
       const early = Date.now() - presenceStartedAt < 45000 && prev.status === "offline";
       addVipEvent({ type: "presence", userId: id, at: Date.now(), from: prev.status, to: p.status, devices: p.devices, ...(early ? { approx: true } : {}) });
-      if (prev.status === "offline") safe(() => checkOddHour(id));
-      if (prev.status === "offline" && vipFlag(id, "notifyOnline")) {
+      const lastOff = prev.status === "offline" ? loadVip().events.find((e) => e.userId === id && e.type === "presence" && e.to === "offline") : null;
+      const blip = !!lastOff && !lastOff.approx && Date.now() - lastOff.at <= RECONNECT_GAP;
+      if (prev.status === "offline" && !blip) safe(() => checkOddHour(id));
+      if (prev.status === "offline" && !blip && vipFlag(id, "notifyOnline")) {
         notify({
           title: L("Lista VIP", "VIP list"), text: L(`${nameOf(id, list[id])} ficou ${STATUS_PT[p.status] || p.status}`, `${nameOf(id, list[id])} is now ${STATUS_PT[p.status] || p.status}`) + (p.devices?.length ? ` (${fmtDevices(p.devices)})` : ""),
           icon: avatarOf(UserStore?.getUser?.(id), id), onClick: () => openVip(id),
@@ -3710,6 +3925,7 @@ function snapshotUser(id, user) {
 function initPendingReqs() {
   if (!getSettings().friendReqTrack) return;
   const rels = relEntries();
+  if (!rels.length) return;
   const typeOf = new Map(rels);
   const pending = getPendingReqs();
   const current = new Set();
@@ -3739,6 +3955,7 @@ const sentTracking = () => getSettings().friendsEnabled && getSettings().sentReq
 function initOutgoingReqs() {
   if (!sentTracking()) return;
   const rels = relEntries();
+  if (!rels.length) return;
   const typeOf = new Map(rels);
   const out = getOutgoingReqs();
   const current = new Set();
@@ -3832,7 +4049,8 @@ function patchRelationshipActions() {
   }
 }
 
-const friendsBus = createBus();
+let reqMemo = null;
+const friendsBus = createBus(() => { reqMemo = null; });
 const DISCORD_EPOCH = 1420070400000;
 const accountCreatedAt = (id) => { try { return Number(BigInt(id) >> 22n) + DISCORD_EPOCH; } catch { return null; } };
 const getReqSeen = () => Data.load(k("friendReqSeen")) || 0;
@@ -3860,8 +4078,7 @@ function requestSentAt(id) {
 const PROFILE_TTL = 7 * DAY;
 let profileCache = null;
 const getProfileCache = () => (profileCache ??= Data.load(k("reqProfiles")) || {});
-let profileSaveTimer = null;
-function saveProfileCacheSoon() { clearTimeout(profileSaveTimer); profileSaveTimer = setTimeout(() => Data.save(k("reqProfiles"), getProfileCache()), 2000); }
+function saveProfileCacheSoon() { Data.save(k("reqProfiles"), getProfileCache()); }
 const profileQueue = [];
 let lurkAlive = false;
 const profileFails = new Map();
@@ -3915,7 +4132,7 @@ const profileDiag = { method: null, ok: 0, fail: 0, lastError: null, lastKeys: n
 async function loadProfile(id) {
   if (RestAPI) {
     try {
-      const res = await RestAPI.get({ url: `/users/${id}/profile`, query: { with_mutual_guilds: true, with_mutual_friends: true, with_mutual_friends_count: false }, oldFormErrors: true });
+      const res = await bgGet({ url: `/users/${id}/profile`, query: { with_mutual_guilds: true, with_mutual_friends: true, with_mutual_friends_count: false }, oldFormErrors: true });
       const body = res?.body || res;
       if (body && typeof body === "object" && (body.user || body.mutual_guilds || body.connected_accounts)) {
         profileDiag.method = "rest"; profileDiag.ok++; profileDiag.lastKeys = Object.keys(body).slice(0, 20);
@@ -4021,7 +4238,8 @@ function sentRequests() {
   return [...ids].map(requestInfo).sort((a, b) => b.sentAt - a.sentAt);
 }
 function friendRequests() {
-  return pendingRequestIds().map(requestInfo).sort((a, b) => b.sentAt - a.sentAt);
+  if (!reqMemo || Date.now() - reqMemo.at > 3000) reqMemo = { at: Date.now(), list: pendingRequestIds().map(requestInfo).sort((a, b) => b.sentAt - a.sentAt) };
+  return reqMemo.list;
 }
 function newFriendsCount() {
   if (!getSettings().friendsEnabled) return 0;
@@ -4080,7 +4298,7 @@ function onFriendRemoved(action) {
     if (wasFriend && !(mine && Date.now() - mine < 30000)) {
       saveRemovedFriends([{ ...(snap[id] || {}), ...snapshotUser(id), userId: id, at: Date.now() }, ...getRemovedFriends()]);
     }
-    setTimeout(() => safe(() => snapshotFriends()), 500);
+    later(() => snapshotFriends(), 500);
     friendsBus.emit();
     updateFriendsBadge();
   } catch (e) { Logger.error("friend removed", e); }
@@ -4089,7 +4307,7 @@ function onFriendAdded(action) {
   try {
     if (!getSettings().friendsEnabled) return;
     const rel = action?.relationship;
-    if (rel?.type === REL_FRIEND) setTimeout(() => safe(() => snapshotFriends()), 500);
+    if (rel?.type === REL_FRIEND) later(() => snapshotFriends(), 500);
     if (rel?.type === REL_PENDING_INCOMING && rel.id) { reqFirstSeen.set(rel.id, Date.parse(rel.since || "") || Date.now()); queueProfile(rel.id); }
     friendsBus.emit();
     updateFriendsBadge();
@@ -4374,13 +4592,15 @@ const friendsSince = (uid) => { const t = Date.parse(safe(() => RelationshipStor
 function datesOn(uid, day) {
   const out = [];
   const d = day.getDate(), m = day.getMonth() + 1, y = day.getFullYear();
+  const leap = (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0;
+  const falls = (dd, mm) => (dd === d && mm === m) || (!leap && dd === 29 && mm === 2 && d === 28 && m === 2);
   const dd = getDates()[uid] || {};
   const b = dd.birthday;
-  if (b && b.d === d && b.m === m) out.push({ key: "birthday", kind: "birthday", years: b.y && b.y < y ? y - b.y : null });
+  if (b && falls(b.d, b.m)) out.push({ key: "birthday", kind: "birthday", years: b.y && b.y < y ? y - b.y : null });
   const fs = friendsSince(uid);
-  if (fs) { const f = new Date(fs); if (f.getDate() === d && f.getMonth() + 1 === m && f.getFullYear() < y) out.push({ key: "friends", kind: "friends", years: y - f.getFullYear() }); }
+  if (fs) { const f = new Date(fs); if (falls(f.getDate(), f.getMonth() + 1) && f.getFullYear() < y) out.push({ key: "friends", kind: "friends", years: y - f.getFullYear() }); }
   for (const c of dd.custom || []) {
-    if (c.d !== d || c.m !== m) continue;
+    if (!falls(c.d, c.m)) continue;
     if (c.yearly ? (!c.y || c.y <= y) : c.y === y) out.push({ key: `c:${c.id}`, kind: "custom", name: c.name, years: c.yearly && c.y && c.y < y ? y - c.y : null });
   }
   return out;
@@ -4551,13 +4771,16 @@ async function runIdentityVerify() {
       const [id, job] = idVerifyQueue.entries().next().value;
       idVerifyQueue.delete(id);
       const wait = 60000 - (Date.now() - (idLastVerify.get(id) || 0));
-      if (wait > 0 && !job.audit) { setTimeout(() => queueIdentityVerify(id, job.away, false), wait); continue; }
+      if (wait > 0 && !job.audit) { later(() => queueIdentityVerify(id, job.away, false), wait); continue; }
       idLastVerify.set(id, Date.now());
       let user = null;
       try {
-        const res = await RestAPI.get({ url: `/users/${id}`, oldFormErrors: true });
+        const res = await bgGet({ url: `/users/${id}`, oldFormErrors: true });
         user = res?.body || null;
-      } catch (e) { Logger.warn?.("identity verify", e?.status || e); }
+      } catch (e) {
+        if ((e?.status || e?.statusCode) === 429) { idLastVerify.delete(id); later(() => queueIdentityVerify(id, job.away, job.audit), Math.max(30000, apiState.until - Date.now()) + 2000); }
+        else Logger.warn?.("identity verify", e?.status || e);
+      }
       if (user?.id === id) safe(() => applyVerifiedIdentity(id, user, job));
       await new Promise((r) => setTimeout(r, 1200));
     }
@@ -4682,6 +4905,7 @@ function cleanStaleFlips() {
 }
 let identityTimer = null;
 function onUserStoreChange() {
+  if (account && realId() && realId() !== account) { later(() => checkAccount(), 1500); return; }
   if (identityTimer) return;
   identityTimer = setTimeout(() => { identityTimer = null; safe(() => checkIdentities(false)); }, 1500);
 }
@@ -4714,7 +4938,7 @@ async function checkWatchedProfile() {
   const id = getProfileWatch();
   if (!id || !isVip(id) || !RestAPI) return;
   try {
-    const res = await RestAPI.get({ url: `/users/${id}/profile`, query: { with_mutual_guilds: false, with_mutual_friends: false }, oldFormErrors: true });
+    const res = await bgGet({ url: `/users/${id}/profile`, query: { with_mutual_guilds: false, with_mutual_friends: false }, oldFormErrors: true });
     const body = res?.body || res;
     if (body && typeof body === "object") applyWatchedProfile(id, profileFromBody(body), false);
   } catch (e) { diag.profileWatch = `${e?.status || ""} ${e?.message || e}`.slice(0, 200); saveDiag(); }
@@ -4732,12 +4956,12 @@ function rateLimited(e) {
   return true;
 }
 async function fetchMutualGuilds(uid) {
-  const res = await RestAPI.get({ url: `/users/${uid}/profile`, query: { with_mutual_guilds: true, with_mutual_friends: false }, oldFormErrors: true });
+  const res = await bgGet({ url: `/users/${uid}/profile`, query: { with_mutual_guilds: true, with_mutual_friends: false }, oldFormErrors: true });
   const body = res?.body || res;
   return Array.isArray(body?.mutual_guilds) ? body.mutual_guilds.map((g) => g?.id).filter(Boolean) : null;
 }
 async function fetchJoinedAt(uid, gid) {
-  const res = await RestAPI.get({ url: `/users/${uid}/profile`, query: { guild_id: gid, with_mutual_guilds: false, with_mutual_friends: false }, oldFormErrors: true });
+  const res = await bgGet({ url: `/users/${uid}/profile`, query: { guild_id: gid, with_mutual_guilds: false, with_mutual_friends: false }, oldFormErrors: true });
   const body = res?.body || res;
   return tsOf(body?.guild_member?.joined_at);
 }
@@ -5069,7 +5293,7 @@ function placeGuildBar() {
     return;
   }
   const { home, item } = found;
-  if (gb.container?.isConnected && item.nextElementSibling === gb.container) return;
+  if (gb.container?.isConnected && (item.nextElementSibling === gb.container || (gb.container.parentElement === item.parentElement && !mayMove("guildbar")))) return;
 
   if (!gb.container) {
     if (!ReactDOMClient?.createRoot) { diag.guildBar = { error: "createRoot unavailable" }; saveDiag(); return; }
@@ -5096,6 +5320,16 @@ function placeGuildBar() {
     diag.guildBar = { ok: true, size: gb.size, itemClass: gb.itemClass, parent: outline(item.parentElement) };
     saveDiag();
   }
+}
+function alignGuildBar() {
+  const mine = gb.container?.querySelector(".dmtt-item");
+  const home = mine && findHomeItem()?.home;
+  if (!home) return;
+  const a = home.getBoundingClientRect(), b = mine.getBoundingClientRect();
+  if (!a.width || !b.width) return;
+  const now = parseFloat(gb.container.style.getPropertyValue("--dmtt-dx")) || 0;
+  const dx = Math.round((now + a.left + a.width / 2 - b.left - b.width / 2) * 2) / 2;
+  if (dx !== now && Math.abs(dx) <= 24) gb.container.style.setProperty("--dmtt-dx", `${dx}px`);
 }
 function unmountGuildBar() {
   try { gb.root?.unmount(); } catch {}
@@ -5234,6 +5468,7 @@ function GuildBarTyping() {
     .sort((a, b) => b.startedAt - a.startedAt);
   const empty = !list.length && !calls.length;
   if (gb.container) gb.container.classList.toggle("dmtt-empty-bar", empty);
+  React.useLayoutEffect(() => { if (!empty) safe(() => alignGuildBar()); });
   if (empty) return null;
   return h(React.Fragment, null,
     calls.map((r) => h(RingingAvatar, { key: `ring-${r.channelId}`, ring: r })),
@@ -5493,7 +5728,7 @@ function ActionButton({ icon, label, onClick, tone }) {
 }
 function Stats({ items }) {
   return h("div", { className: "dmtt-stats", style: { gridTemplateColumns: `repeat(${items.length}, 1fr)` } },
-    items.map(([v, l]) => h("div", { key: l, className: "dmtt-stat" }, h("b", null, v), h("span", null, l))));
+    items.map(([v, l, open, tip]) => open ? h("button", { key: l, className: "dmtt-stat is-link", title: tip, onClick: open }, h("b", null, v), h("span", null, l, h(Icon, { d: ICON_CHEVRON, size: 10 }))) : h("div", { key: l, className: "dmtt-stat" }, h("b", null, v), h("span", null, l))));
 }
 function DayList({ items, getTime, render }) {
   return groupByDay(items, getTime).map((d) => h(Group, { key: d.label, header: d.label }, d.items.map(render)));
@@ -5685,7 +5920,7 @@ function counts() {
     contacts: getFirstContacts().length + getCanceledReqs().length,
     contactsNew: getSettings().friendsEnabled ? unseenGaveUp(seenOf) : 0,
     changes: vipChanges().length,
-    changesNew: newChangesCount() + newProfileCount(),
+    changesNew: newChangesCount() + newProfileCount() + newVoiceCount(),
   };
 }
 const guildFriendCache = new Map();
@@ -5757,7 +5992,6 @@ const CONTACT_TAGS = [
 ];
 const CONTACT_TAG_CLASS = { request: "is-red", dm: "is-ct-blue", group: "is-ct-indigo", old: "is-ct-brown", call: "is-ct-green", typed: "is-purple", mention: "is-ct-teal", reaction: "is-nitro", exfriend: "is-ct-gray", blocked: "is-orange" };
 const getContactBook = () => Data.load(k("contactBook")) || {};
-let contactBookDirty = null;
 function noteContactChannel(ch) {
   if (!ch || (ch.type !== 1 && ch.type !== 3) || ch.guild_id) return;
   const cid = ch.id;
@@ -5765,7 +5999,7 @@ function noteContactChannel(ch) {
   const isReq = ch.type === 1 && !!(safe(() => MessageRequestStore?.isMessageRequest?.(cid)) || ch.isMessageRequest);
   const ids = (ch.recipients || ch.rawRecipients?.map((r) => r.id) || []).map((r) => (typeof r === "object" ? r?.id : r)).filter((id) => id && id !== myId());
   if (!ids.length) return;
-  const book = contactBookDirty || getContactBook();
+  const book = getContactBook();
   let ch2 = false;
   for (const id of ids) {
     const e = book[id] || (book[id] = {});
@@ -5774,7 +6008,7 @@ function noteContactChannel(ch) {
     if (kind === "dm" && e.request) { delete e.request; ch2 = true; }
   }
   if (!ch2) return;
-  if (!contactBookDirty) { contactBookDirty = book; setTimeout(() => { const b = contactBookDirty; contactBookDirty = null; if (b) Data.save(k("contactBook"), b); }, 3000); }
+  Data.save(k("contactBook"), book);
 }
 function scanContactChannels() {
   const ids = safe(() => PrivateChannelSortStore?.getPrivateChannelIds?.()) || Object.keys(safe(() => ChannelStore?.getMutablePrivateChannels?.()) || {});
@@ -5783,7 +6017,7 @@ function scanContactChannels() {
 function knownPeople() {
   const map = new Map();
   const add = (id, tag) => { if (!id || !tag) return; (map.get(id) || map.set(id, new Set()).get(id)).add(tag); };
-  const book = contactBookDirty || getContactBook();
+  const book = getContactBook();
   for (const [id, e] of Object.entries(book)) for (const [tag] of CONTACT_TAGS) if (e[tag]) add(id, tag);
   for (const id of knownContacts) if (!map.get(id)?.has("request")) add(id, "dm");
   for (const t of safe(() => callTotals()) || []) add(t.id, "call");
@@ -6607,6 +6841,8 @@ function FriendsScreen({ tab: initialTab }) {
   const [tab, setTab] = useNavState("tab", initialTab || "requests");
   const [rf, setRf] = useNavState("rf", "all");
   const [q, setQ] = useNavState("q", "");
+  const [limit, setLimit] = React.useState(40);
+  const more = (n) => (n > limit ? h("button", { className: "dmtt-more", onClick: () => setLimit(limit + 60) }, L(`Mostrar mais (${n - limit})`, `Show more (${n - limit})`)) : null);
   const query = normalize(q.trim());
   const matches = (id, x) => !query || normalize(`${nameOf(id, x || {})} ${usernameOf(id) || x?.username || ""}`).includes(query);
   const [opened, setOpened] = React.useState(() => new Set([tab]));
@@ -6645,16 +6881,18 @@ function FriendsScreen({ tab: initialTab }) {
         h(NavRow, { icon: "ban", color: "#8e8e93", title: "Spam", detail: String(spam.length), onClick: () => nav.push({ type: "spam" }) })),
       h(BulkProgress),
       pending.length ? h(Chips, { label: L("Filtrar", "Filter"), value: rf, onChange: setRf, options: [["all", L("Todos", "All"), counts.all], ["mutual", L("Em comum", "Mutual"), counts.mutual], ["fresh", L("Conta nova", "New account"), counts.fresh], ["bot", "Bots", counts.bot]] }) : null,
-      shown.length ? h(Group, { header: L(`${shown.length} ${plural(shown.length, "pedido pendente", "pedidos pendentes")}`, `${shown.length} pending ${plural(shown.length, "request", "requests")}`) }, shown.map((r) => h(RequestRow, { key: r.id, r, isNew: r.sentAt > seen.req })))
+      shown.length ? h(Group, { header: L(`${shown.length} ${plural(shown.length, "pedido pendente", "pedidos pendentes")}`, `${shown.length} pending ${plural(shown.length, "request", "requests")}`) }, shown.slice(0, limit).map((r) => h(RequestRow, { key: r.id, r, isNew: r.sentAt > seen.req })))
         : query && filtered.length ? h(Empty, { icon: "search", title: L("Ninguém encontrado", "No one found") }, L(`Nenhum pedido com "${q.trim()}".`, `No requests matching "${q.trim()}".`))
         : pending.length ? h(Empty, { icon: "search", title: L("Nenhum pedido neste filtro", "No requests match this filter") }, rf === "mutual" || rf === "bot" ? L("Amigos em comum e possíveis bots aparecem conforme os perfis carregam, enquanto você rola a lista.", "Mutual friends and possible bots show up as profiles load while you scroll the list.") : null)
         : h(Empty, { icon: "personBell", title: L("Nenhum pedido pendente", "No pending requests") }, L("Quando alguém te mandar um pedido de amizade, aparece aqui.", "When someone sends you a friend request, it shows up here.")),
+      more(shown.length),
       bots.length && !bulk.running && !query ? h(Group, { footer: L("Só conta quem já teve o perfil carregado.", "Only counts people whose profile has loaded.") }, h(NavRow, { title: L(`Recusar todos os possíveis bots (${bots.length})`, `Decline all possible bots (${bots.length})`), danger: true, onClick: () => confirmBulk(bots.map((r) => r.id), "bots", L("Recusar possíveis bots", "Decline possible bots")) })) : null,
       null)
     : h(React.Fragment, null,
-      removed.length ? h(Group, null, removed.map((r, i) => h(RemovedRow, { key: `${r.userId}-${r.at}-${i}`, r, isNew: r.at > seen.rem })))
+      removed.length ? h(Group, null, removed.slice(0, limit).map((r, i) => h(RemovedRow, { key: `${r.userId}-${r.at}-${i}`, r, isNew: r.at > seen.rem })))
         : removedAll.length ? h(Empty, { icon: "search", title: L("Ninguém encontrado", "No one found") }, L(`Ninguém com "${q.trim()}" te removeu.`, `No one matching "${q.trim()}" removed you.`))
         : h(Empty, { icon: "personBell", title: L("Ninguém te removeu", "No one removed you") }, L("Quando alguém desfizer a amizade com você, aparece aqui.", "When someone unfriends you, it shows up here.")),
+      more(removed.length),
       removedAll.length && !query ? h(Group, null, h(NavRow, { title: L("Limpar lista", "Clear list"), danger: true, onClick: () => confirmDanger(L("Limpar lista", "Clear list"), L("Essa ação não pode ser desfeita.", "This can't be undone."), () => saveRemovedFriends([])) })) : null));
 }
 function SpamListScreen() {
@@ -6662,13 +6900,14 @@ function SpamListScreen() {
   const [q, setQ] = useNavState("q", "");
   const query = normalize(q.trim());
   const spam = friendRequests().filter((r) => r.spam);
+  const [limit, setLimit] = React.useState(40);
   const shown = spam.filter((r) => !query || normalize(`${nameOf(r.id, r)} ${usernameOf(r.id) || r.username || ""}`).includes(query));
   return h(React.Fragment, null,
     h(LargeTitle, { title: "Spam", subtitle: L("Pedidos pendentes escondidos pelo filtro anti-spam", "Pending requests hidden by the spam filter") }),
     h(BulkProgress),
     spam.length ? h(Search, { value: q, onChange: setQ, placeholder: L("Buscar por nome ou @", "Search by name or @") }) : null,
     spam.length && !bulk.running && !query ? h(Group, null, h(NavRow, { title: L(`Recusar todos (${spam.length})`, `Decline all (${spam.length})`), danger: true, onClick: () => confirmBulk(spam.map((r) => r.id), "spam", L("Recusar todo o Spam", "Decline all of Spam")) })) : null,
-    shown.length ? h(Group, null, shown.map((r) => h(RequestRow, { key: r.id, r, isNew: false, showSpamWhy: true })))
+    shown.length ? h(React.Fragment, null, h(Group, null, shown.slice(0, limit).map((r) => h(RequestRow, { key: r.id, r, isNew: false, showSpamWhy: true }))), shown.length > limit ? h("button", { className: "dmtt-more", onClick: () => setLimit(limit + 60) }, L("Mostrar mais", "Show more")) : null)
       : spam.length ? h(Empty, { icon: "search", title: L("Ninguém encontrado", "No one found") }, L(`Nenhum pedido com "${q.trim()}" no Spam.`, `No requests matching "${q.trim()}" in Spam.`))
       : h(Empty, { icon: "shield", title: L("Nada no spam", "Nothing in spam") }));
 }
@@ -6812,15 +7051,15 @@ function onlineMs(id, events, from) {
   if (!state && !pres.some((e) => e.at >= from)) {
     const added = getVipList()[id]?.addedAt || 0;
     const cur = rawPresence(id)?.status;
-    if (cur && cur !== "offline" && added) return Date.now() - Math.max(from, added);
+    if (cur && cur !== "offline" && added) return seenMs(Math.max(from, added), Date.now());
     return 0;
   }
   for (const e of pres.filter((x) => x.at >= from)) {
-    if (state && state !== "offline") total += e.at - since;
+    if (state && state !== "offline") total += seenMs(since, e.at);
     state = e.to; since = e.at;
   }
   const now = rawPresence(id)?.status || state;
-  if (now && now !== "offline" && state && state !== "offline") total += Date.now() - since;
+  if (now && now !== "offline" && state && state !== "offline") total += seenMs(since, Date.now());
   return total;
 }
 
@@ -6831,6 +7070,7 @@ const UPTIME_MERGE = 3 * 60000;
 const GAP_MIN = 10 * 60000;
 const getUptime = () => Data.load(k("uptime")) || [];
 function markUptime() {
+  if (!sameAccount()) return;
   const list = getUptime();
   const now = Date.now();
   if (list[0] && now - list[0][1] <= UPTIME_MERGE) list[0][1] = now;
@@ -6857,7 +7097,8 @@ function foreignEntries(base, prefix) {
   const ownKey = `${prefix}_${myId()}`;
   const out = [];
   for (const suf of OTHER_SUFFIXES) {
-    const data = readForeign(`${base}${suf}`);
+    const file = readForeign(`${base}${suf}`);
+    const data = file && GROUP_KEYS[base] ? file.data : file;
     if (!data) continue;
     for (const [key, val] of Object.entries(data)) {
       if (!key.startsWith(`${prefix}_`) || (`${base}${suf}` === own && key === ownKey)) continue;
@@ -6886,7 +7127,7 @@ function presenceEventsFor(ids) {
 }
 function lurkGaps() {
   const lists = [getUptime()];
-  if (mergeOn()) for (const l of foreignEntries("Lurk", "uptime")) if (Array.isArray(l)) lists.push(l);
+  if (mergeOn()) for (const base of ["LurkState", "Lurk"]) for (const l of foreignEntries(base, "uptime")) if (Array.isArray(l)) lists.push(l);
   const iv = lists.flat().filter((x) => Array.isArray(x) && x[1] >= x[0]).sort((a, b) => a[0] - b[0]);
   const merged = [];
   for (const [a, b] of iv) {
@@ -6898,6 +7139,20 @@ function lurkGaps() {
   for (let i = 1; i < merged.length; i++) if (merged[i][0] - merged[i - 1][1] >= GAP_MIN) gaps.push({ gap: true, start: merged[i - 1][1], end: merged[i][0] });
   return gaps;
 }
+let gapMemo = null;
+function gapsNow() {
+  if (!gapMemo || Date.now() - gapMemo.at > 20000) gapMemo = { at: Date.now(), list: lurkGaps() };
+  return gapMemo.list;
+}
+function seenParts(from, to) {
+  let parts = [[from, to]];
+  for (const g of gapsNow()) {
+    if (g.end <= from || g.start >= to) continue;
+    parts = parts.flatMap(([a, b]) => (g.end <= a || g.start >= b ? [[a, b]] : [[a, g.start], [g.end, b]].filter(([x, y]) => y > x)));
+  }
+  return parts;
+}
+const seenMs = (from, to) => (to > from ? seenParts(from, to).reduce((n, [a, b]) => n + b - a, 0) : 0);
 const DAY_SHIFT = 5 * 3600000;
 const getDaily = () => Data.load(k("vipDaily")) || {};
 function sessionSegments(ss, end) {
@@ -6911,6 +7166,7 @@ function sessionSegments(ss, end) {
   return segs;
 }
 function updateDailySummary() {
+  if (!sameAccount()) return;
   const all = getDaily();
   const ids = Object.keys(getVipList());
   const evs = presenceEventsFor(ids);
@@ -6931,7 +7187,7 @@ function updateDailySummary() {
       d0.first = d0.first == null ? ss.start - dayOf(ss.start) : Math.min(d0.first, ss.start - dayOf(ss.start));
       const d1 = slot(dayOf(end));
       d1.last = Math.max(d1.last || 0, end - dayOf(end));
-      for (const [a, b, dev] of sessionSegments(ss, end)) {
+      for (const [a, b, dev] of sessionSegments(ss, end).flatMap(([x, y, d]) => seenParts(x, y).map(([m, n]) => [m, n, d]))) {
         for (let t = a; t < b;) {
           const key = dayOf(t);
           const stop = Math.min(b, key + DAY);
@@ -6956,7 +7212,7 @@ function updateDailySummary() {
   if (changed) Data.save(k("vipDaily"), all);
 }
 let dailyBeat = null;
-function startDaily() { clearInterval(dailyBeat); setTimeout(() => safe(updateDailySummary), 40000); dailyBeat = setInterval(() => safe(updateDailySummary), 30 * 60000); }
+function startDaily() { clearInterval(dailyBeat); later(updateDailySummary, 40000); later(updateDays, 45000); dailyBeat = setInterval(() => { safe(updateDailySummary); safe(updateDays); }, 30 * 60000); }
 function stopDaily() { clearInterval(dailyBeat); dailyBeat = null; }
 function GapRow({ g }) {
   return h("div", { className: "dmtt-cell" },
@@ -7045,8 +7301,10 @@ function StatusSessionRow({ ss, name }) {
       h("span", { className: "dmtt-ss-dur" }));
   }
   const end = ss.live ? Date.now() : ss.end;
-  const dur = end && !ss.startUnknown && !ss.endUnknown ? end - ss.start - (ss.gaps || 0) : null;
-  const atLeast = ss.startApprox && dur != null;
+  const known = end && !ss.startUnknown && !ss.endUnknown;
+  const blind = known ? end - ss.start - seenMs(ss.start, end) : 0;
+  const dur = known ? Math.max(0, end - ss.start - blind - (ss.gaps || 0)) : null;
+  const atLeast = (ss.startApprox || blind > 0) && dur != null;
   return h("div", { className: `dmtt-cell ${open ? "is-open" : ""}` },
     h("button", { className: "dmtt-row dmtt-ss", onClick: () => setOpen(!open) },
       h("span", { className: "dmtt-ss-av" }, h(Avatar, { userId: ss.userId, size: 32, status: ss.live ? ss.status || "online" : "offline" })),
@@ -7065,7 +7323,7 @@ function StatusSessionRow({ ss, name }) {
           h(PlatformChips, { plat: ss.plat, live: ss.live }),
           ss.invis?.length ? h("span", { className: "dmtt-ss-tag" }, h(SIcon, { d: ICON_EYE, size: 11 }), ss.invis.length > 1 ? L(`invisível ${ss.invis.length}x`, `invisible ${ss.invis.length}x`) : L("invisível", "invisible")) : null)),
       h("span", { className: `dmtt-ss-dur ${ss.live ? "is-live" : ""}` },
-        h("span", { className: "dmtt-ss-v dmtt-num", title: dur == null ? L("O Lurk estava fechado em parte dessa sessão, então o tempo exato é desconhecido", "Lurk was closed during part of this session, so the exact time is unknown") : atLeast ? L("Pelo menos isso: já estava online quando o Lurk abriu", "At least this: already online when Lurk opened") : ss.reconnects?.length ? L(`Inclui ${ss.reconnects.length} reconexão(ões) rápida(s), descontadas`, `Includes ${ss.reconnects.length} quick reconnect(s), subtracted`) : undefined }, dur != null ? `${atLeast ? "≥" : ""}${ss.live ? fmtDur(dur) : fmtDurSec(dur)}` : "?"),
+        h("span", { className: "dmtt-ss-v dmtt-num", title: dur == null ? L("O Lurk estava fechado em parte dessa sessão, então o tempo exato é desconhecido", "Lurk was closed during part of this session, so the exact time is unknown") : blind > 0 ? L(`Pelo menos isso: o Lurk ficou fechado por ${fmtDur(blind)} nesse meio`, `At least this: Lurk was closed for ${fmtDur(blind)} in between`) : atLeast ? L("Pelo menos isso: já estava online quando o Lurk abriu", "At least this: already online when Lurk opened") : ss.reconnects?.length ? L(`Inclui ${ss.reconnects.length} reconexão(ões) rápida(s), descontadas`, `Includes ${ss.reconnects.length} quick reconnect(s), subtracted`) : undefined }, dur != null ? `${atLeast ? "≥" : ""}${ss.live ? fmtDur(dur) : fmtDurSec(dur)}` : "?"),
         h("span", { className: "dmtt-ss-c" }, L("online", "online")))),
     open ? h("div", { className: "dmtt-ss-detail" },
       [...ss.events.map((e) => ({ at: e.at, text: PRESENCE_VERB[e.to] || e.to, status: e.to, devs: e.to !== "offline" ? e.devices : null })),
@@ -7401,12 +7659,13 @@ const PRESENCE_VERB = labelMap(
   { online: "Ficou online", idle: "Ficou ausente", dnd: "Ativou não perturbar", offline: "Ficou offline", streaming: "Começou a transmitir" },
   { online: "Went online", idle: "Went idle", dnd: "Turned on Do Not Disturb", offline: "Went offline", streaming: "Started streaming" });
 function ActivityList({ id, events }) {
+  const [limit, setLimit] = React.useState(80);
   const mine = events.filter((e) => e.userId === id && (e.type === "presence" || e.type === "invisible"));
   if (!mine.length) return h(Empty, { icon: "sparkle", title: L("Sem atividade ainda", "No activity yet") }, isFriendOf(id) ? L("As mudanças de status aparecem aqui assim que acontecerem.", "Status changes show up here as they happen.") : L("Essa pessoa não é sua amiga: o Discord só manda o status dela se vocês estiverem num servidor em comum.", "This person isn't your friend: Discord only sends their status if you share a server."));
   const presence = mine.filter((e) => e.type === "presence");
   const durationOf = (e) => { const i = presence.indexOf(e); if (i < 0) return null; const newer = i > 0 ? presence[i - 1] : null; return newer ? L(`por ${fmtDur(newer.at - e.at)}`, `for ${fmtDur(newer.at - e.at)}`) : L(`há ${fmtDur(Date.now() - e.at)}`, `${fmtDur(Date.now() - e.at)} ago`); };
   const snap = seenSnap(`vip:${id}:activity`);
-  return h(DayList, { items: mine, getTime: (e) => e.at, render: (e, i) => h(Flash, { key: `${e.at}-${i}`, isNew: e.at > snap }, e.type === "invisible"
+  return h(React.Fragment, null, h(DayList, { items: mine.slice(0, limit), getTime: (e) => e.at, render: (e, i) => h(Flash, { key: `${e.at}-${i}`, isNew: e.at > snap }, e.type === "invisible"
     ? h("div", { key: `${e.at}-${i}`, className: "dmtt-row" },
         h("span", { className: "dmtt-tl-dot dmtt-dot-invisible" }),
         h("span", { className: "dmtt-row-main" }, h("span", { className: "dmtt-row-title" }, h("span", { className: "dmtt-num dmtt-time-lead" }, fmtHM(e.at)), L("Visto invisível", "Seen while invisible")),
@@ -7414,7 +7673,8 @@ function ActivityList({ id, events }) {
     : h("div", { key: `${e.at}-${i}`, className: "dmtt-row" },
         h("span", { className: `dmtt-tl-dot dmtt-dot-${e.to}` }),
         h("span", { className: "dmtt-row-main" }, h("span", { className: "dmtt-row-title" }, h("span", { className: "dmtt-num dmtt-time-lead" }, fmtHM(e.at)), PRESENCE_VERB[e.to] || e.to),
-          h("span", { className: "dmtt-row-sub" }, joinNodes([durationOf(e), e.to !== "offline" ? h(DeviceTrail, { e }) : null]))))) });
+          h("span", { className: "dmtt-row-sub" }, joinNodes([durationOf(e), e.to !== "offline" ? h(DeviceTrail, { e }) : null]))))) }),
+    mine.length > limit ? h("button", { className: "dmtt-more", onClick: () => setLimit(limit + 80) }, L("Mostrar mais", "Show more")) : null);
 }
 function MessagesList({ id, messages }) {
   useBus(reactBus);
@@ -7605,7 +7865,7 @@ function VoiceDetail({ v, live, vipId }) {
   const evs = rawEvents.filter((e) => !(e.flag === "muted" && rawEvents.some((x) => x.flag === "deafened" && x.on === e.on && Math.abs(x.at - e.at) < 1000)));
   const initOn = v.initial ? shownFlags(v.initial) : [];
   const timeline = [
-    { at: v.joinedAt, initFlags: initOn, text: v.already ? L("Já estava na call quando o Lurk começou", "Was already in the call when Lurk started") : L("Entrou na call", "Joined the call") },
+    { at: v.joinedAt, initFlags: initOn, text: v.already ? L("Já estava na call quando o Lurk começou", "Was already in the call when Lurk started") : v.byDiscord ? L("Entrou na call (hora informada pelo Discord)", "Joined the call (time given by Discord)") : L("Entrou na call", "Joined the call") },
     ...evs.map((e) => ({ at: e.at, flag: e.flag, on: e.on, text: FLAG_EVENT(e.flag, e.on) })),
     ...(!live ? [{ at: v.leftAt, text: v.cut ? L("Fim do registro (Discord fechado)", "Recording ended (Discord closed)") : L("Saiu da call", "Left the call") }] : []),
     ...(!live ? (v.peers || []).filter((p) => p.leftAfterVip != null).map((p) => ({ at: p.leftAt, after: true, text: L(`${p.name || nameOf(p.id)} saiu ${p.approxLeft ? "em até " : ""}${fmtDur(p.leftAfterVip)} depois`, `${p.name || nameOf(p.id)} left ${p.approxLeft ? "within " : ""}${fmtDur(p.leftAfterVip)} later`) })) : []),
@@ -7798,9 +8058,12 @@ function VoiceFeed() {
   useBus(vipBus, callBus, seenBus);
   useTicker(30000);
   const sessions = vipVoiceSessions().sort((a, b) => (b.v.joinedAt || 0) - (a.v.joinedAt || 0));
+  const [limit, setLimit] = React.useState(50);
   const seen = seenSnap("vipHist:calls");
   if (!sessions.length) return h(Empty, { icon: "headset", title: getSettings().vipTrackVoice ? L("Nenhuma call ainda", "No calls yet") : L("Registro de calls desligado", "Call tracking is off") }, getSettings().vipTrackVoice ? L("Aparece aqui quando um VIP entrar numa call.", "Shows up here when a VIP joins a call.") : L("Ative em Ajustes › Lista VIP.", "Turn it on in Settings › VIP list."));
-  return h(DayList, { items: sessions, getTime: (x) => x.v.joinedAt, render: (x) => h(Flash, { key: `${x.v.userId}-${x.v.joinedAt}`, isNew: (x.v.joinedAt || 0) > seen }, h(VoiceFeedRow, { v: x.v, live: x.live })) });
+  return h(React.Fragment, null,
+    h(DayList, { items: sessions.slice(0, limit), getTime: (x) => x.v.joinedAt, render: (x) => h(Flash, { key: `${x.v.userId}-${x.v.joinedAt}`, isNew: (x.v.joinedAt || 0) > seen }, h(VoiceFeedRow, { v: x.v, live: x.live })) }),
+    sessions.length > limit ? h("button", { className: "dmtt-more", onClick: () => setLimit(limit + 50) }, L("Mostrar mais", "Show more")) : null);
 }
 function VoiceFeedRow({ v, live }) {
   const [open, setOpen] = React.useState(false);
@@ -7812,6 +8075,7 @@ function VoiceFeedRow({ v, live }) {
 function VoiceList({ id, sessions: list }) {
   useTicker(30000);
   const [liveOpen, setLiveOpen] = React.useState(true);
+  const [limit, setLimit] = React.useState(50);
   const live = vipVoice.get(id);
   const mine = list.filter((v) => v.userId === id);
   if (!getSettings().vipTrackVoice && !mine.length) return h(Empty, { icon: "headset", title: L("Registro de calls desligado", "Call tracking is off") }, L("Ative em Ajustes › Lista VIP.", "Turn it on in Settings › VIP list."));
@@ -7822,8 +8086,9 @@ function VoiceList({ id, sessions: list }) {
       liveOpen ? h(VoiceDetail, { v: live, live: true, vipId: id }) : null)) : null,
     h(Companions, { id }),
     mine.length ? h("div", { className: "dmtt-sec-f dmtt-sec-f-top" }, L(`${mine.length} ${plural(mine.length, "call", "calls")} · ${fmtDur(total)} no total · toque numa call pra ver quem estava`, `${mine.length} ${plural(mine.length, "call", "calls")} · ${fmtDur(total)} total · tap a call to see who was there`)) : null,
-    mine.length ? h(DayList, { items: mine, getTime: (v) => v.joinedAt, render: (v) => h(Flash, { key: `${v.joinedAt}-${v.channelId}`, isNew: (v.joinedAt || 0) > seenSnap(`vip:${id}:voice`) }, h(VoiceSessionRow, { v, vipId: id })) })
-      : !live ? h(Empty, { icon: "headset", title: L("Nenhuma call ainda", "No calls yet") }) : null);
+    mine.length ? h(DayList, { items: mine.slice(0, limit), getTime: (v) => v.joinedAt, render: (v) => h(Flash, { key: `${v.joinedAt}-${v.channelId}`, isNew: (v.joinedAt || 0) > seenSnap(`vip:${id}:voice`) }, h(VoiceSessionRow, { v, vipId: id })) })
+      : !live ? h(Empty, { icon: "headset", title: L("Nenhuma call ainda", "No calls yet") }) : null,
+    mine.length > limit ? h("button", { className: "dmtt-more", onClick: () => setLimit(limit + 50) }, L("Mostrar mais", "Show more")) : null);
 }
 
 function VipAlerts({ id, toggles }) {
@@ -7863,7 +8128,7 @@ function VipAlerts({ id, toggles }) {
 function VipActivityToggle({ id }) {
   useBus(vipBus);
   const on = actOnFor(id);
-  const setActs = (v) => { setVip(id, { trackActivity: !!v }); if (v) setTimeout(() => { safe(() => actBeatTick()); syncOutbox(id).catch(() => {}); }, 300); };
+  const setActs = (v) => { setVip(id, { trackActivity: !!v }); if (v) later(() => { safe(() => actBeatTick()); return syncOutbox(id); }, 300); };
   return h(Group, { footer: on ? L("Aparece na aba Atividade do Feed VIP. O Lurk também confere a atividade recente do perfil pra guardar o que a pessoa remover.", "Shows in the Feed VIP's Activity tab. Lurk also checks the profile's recent activity to keep what the person removes.") : null },
     h("div", { className: "dmtt-row", style: { cursor: "pointer" }, onClick: () => setActs(!on) },
       h(IconTile, { name: "sparkle", color: "#5865f2", size: 26 }),
@@ -7908,15 +8173,185 @@ function HourBars({ title, sub, series, tip, empty }) {
       series.length > 1 ? h("div", { className: "dmtt-legend" }, series.map((s) => h("span", { key: s.key }, h("i", { style: { background: s.color } }), s.label))) : null)
       : h("div", { className: "dmtt-freq-empty" }, empty));
 }
+const DAYS_KEEP = 1100;
+const getDays = () => Data.load(k("vipOnline")) || {};
+const nextDay = (key) => startOfDay(key + DAY + 2 * 3600000);
+const prevDay = (key) => startOfDay(key - DAY / 2);
+const shiftDays = (key, n) => { const d = new Date(key); d.setDate(d.getDate() + n); return d.getTime(); };
+const uptimeSince = () => Math.min(...getUptime().map((x) => x[0]), Infinity);
+function onlineSegs(id, pres) {
+  const list = pres.filter((e) => e.type === "presence" && e.userId === id).sort((a, b) => a.at - b.at);
+  const out = [];
+  const up = uptimeSince();
+  const push = (a, b, e) => {
+    const dev = e.devices || [];
+    const mobile = dev.includes("mobile") && dev.length === 1;
+    for (const [x, y] of seenParts(a, b)) if (y > x) out.push([x, y, mobile]);
+  };
+  list.forEach((e, i) => {
+    if (!e.to || e.to === "offline") return;
+    const next = list[i + 1];
+    const lost = next && (next.from === "offline" || (next.to === "offline" && next.approx));
+    if (next) { if (!lost || e.at >= up) push(e.at, next.at, e); }
+    else if ((rawPresence(id)?.status || e.to) !== "offline") push(Math.max(e.at, Math.min(up, Date.now())), Date.now(), e);
+  });
+  return { segs: out, since: list.length ? list[0].at : null };
+}
+const segsMs = (segs, from, to) => segs.reduce((n, [a, b]) => n + Math.max(0, Math.min(b, to) - Math.max(a, from)), 0);
+function daysFrom(segs, from) {
+  const out = {};
+  const now = Date.now();
+  const up = uptimeSince();
+  for (let key = startOfDay(from); key <= now; key = nextDay(key)) {
+    const end = Math.min(nextDay(key), now);
+    out[key] = { on: 0, n: 0, mob: 0, seen: up <= key ? Math.round(seenMs(key, end) / 1000) : null };
+  }
+  let last = null;
+  for (const [a, b, mobile] of segs) {
+    const fresh = last == null || a - last > 60000;
+    last = b;
+    for (let t = a, first = true; t < b; first = false) {
+      const key = startOfDay(t), stop = Math.min(b, nextDay(key));
+      const d = out[key];
+      if (d) {
+        d.on += stop - t;
+        if (mobile) d.mob += stop - t;
+        if (d.a == null) d.a = Math.round((t - key) / 1000);
+        d.b = Math.round((stop - key) / 1000);
+        if (fresh && first) d.n++;
+      }
+      t = stop;
+    }
+  }
+  for (const d of Object.values(out)) { d.on = Math.round(d.on / 1000); d.mob = Math.round(d.mob / 1000); }
+  return out;
+}
+function mergeDays(cur, fresh, since, force) {
+  const today = startOfDay(Date.now());
+  const edge = prevDay(prevDay(today));
+  let changed = false;
+  for (const [key, d] of Object.entries(fresh)) {
+    const old = cur[key];
+    if (old && ((!force && Number(key) < edge) || (Number(key) === startOfDay(since) && old.on >= d.on))) continue;
+    if (d.seen == null && old?.seen != null) d.seen = old.seen;
+    if (JSON.stringify(old) !== JSON.stringify(d)) { cur[key] = d; changed = true; }
+  }
+  return changed;
+}
+function updateDays(force) {
+  if (!sameAccount()) return;
+  const ids = Object.keys(getVipList());
+  const evs = presenceEventsFor(ids);
+  const all = getDays();
+  let changed = false;
+  for (const uid of ids) {
+    const { segs, since } = onlineSegs(uid, evs);
+    if (since == null) continue;
+    const cur = (all[uid] ||= {});
+    if (mergeDays(cur, daysFrom(segs, since), since, force)) changed = true;
+    const keys = Object.keys(cur);
+    if (keys.length > DAYS_KEEP) for (const x of keys.sort((a, b) => a - b).slice(0, keys.length - DAYS_KEEP)) delete cur[x];
+  }
+  if (changed) Data.save(k("vipOnline"), all);
+}
+function daysOf(id) {
+  const { segs, since } = onlineSegs(id, presenceEventsFor([id]));
+  const days = { ...(getDays()[id] || {}) };
+  if (since != null) mergeDays(days, daysFrom(segs, since), since);
+  const today = startOfDay(Date.now());
+  if (!mergeOn()) {
+    const live = Math.round(onlineMs(id, loadVip().events, today) / 1000);
+    if (live || days[today]) days[today] = { n: 0, mob: 0, seen: null, ...days[today], on: live };
+  }
+  const keys = Object.keys(days).map(Number).sort((a, b) => a - b);
+  const full = keys.filter((x) => x < today && (days[x].on || days[x].seen >= 1800));
+  const recent = full.filter((x) => x >= shiftDays(today, -30));
+  const avg = recent.length ? recent.reduce((n, x) => n + days[x].on, 0) / recent.length : null;
+  const top = keys.filter((x) => days[x].on >= 60).sort((a, b) => days[b].on - days[a].on || b - a);
+  const wk = weekStartOf(today), pw = shiftDays(wk, -7);
+  const sum = (from, to) => keys.filter((x) => x >= from && x < to).reduce((n, x) => n + days[x].on, 0) * 1000;
+  const week = sum(wk, nextDay(today));
+  const prev = since != null && since <= pw ? segsMs(segs, pw, pw + (Date.now() - wk)) : keys[0] <= pw ? sum(pw, shiftDays(today, -6)) : null;
+  return { days, first: keys[0] ?? null, today, avg: avg == null ? null : avg * 1000, top, week, prev };
+}
+const shortDur = (s) => { const m = Math.floor(s / 60); return m < 1 ? (s > 0 ? "<1m" : "0") : m < 60 ? `${m}m` : `${Math.floor(m / 60)}h${m % 60 ? pad(m % 60) : ""}`; };
+const fullDur = (s) => (s >= 60 ? fmtDur(s * 1000) : s > 0 ? L("menos de 1 min", "under 1 min") : "0 min");
+const clockOf = (s) => (s >= 86400 ? L("meia-noite", "midnight") : `${pad(Math.floor(s / 3600))}:${pad(Math.floor((s % 3600) / 60))}`);
+const cap1 = (t) => t.charAt(0).toUpperCase() + t.slice(1);
+const dayText = (key, opts) => new Date(key).toLocaleDateString(dateLocale(), opts);
+const longDay = (key) => { const today = startOfDay(Date.now()); const date = dayText(key, { weekday: "long", day: "numeric", month: "long", ...(new Date(key).getFullYear() !== new Date().getFullYear() ? { year: "numeric" } : {}) }); return key === today ? L("Hoje", "Today") : key === prevDay(today) ? L("Ontem", "Yesterday") : cap1(date); };
+function DayDetail({ info, day }) {
+  const d = info.days[day];
+  const isToday = day === info.today;
+  if (!d) return h("div", { className: "dmtt-dy-top" }, h("b", null, "—"), h("span", null, longDay(day)), h("small", null, info.first != null && day < info.first ? L("Antes de o Lurk começar a acompanhar", "Before Lurk started tracking") : L("Sem registro nesse dia", "No record for this day")));
+  const diff = info.avg != null && !isToday ? d.on * 1000 - info.avg : null;
+  const vs = diff == null ? null : Math.abs(diff) < 5 * 60000 ? L("na média", "about average") : diff > 0 ? L(`${fmtDur(diff)} acima da média`, `${fmtDur(diff)} above average`) : L(`${fmtDur(-diff)} abaixo da média`, `${fmtDur(-diff)} below average`);
+  const mob = d.on ? Math.round((d.mob / d.on) * 100) : 0;
+  const nowOn = isToday && d.b != null && Date.now() - info.today - d.b * 1000 < 60000;
+  const line = d.on ? joinNodes([
+    d.a ? L(`entrou ${clockOf(d.a)}`, `came on ${clockOf(d.a)}`) : L("já estava online", "already online"),
+    nowOn ? L("online agora", "online now") : d.b >= 86400 ? L("virou a noite", "past midnight") : L(`saiu ${clockOf(d.b)}`, `left ${clockOf(d.b)}`),
+    d.n > 1 ? L(`${d.n} vezes`, `${d.n} times`) : null,
+    mob >= 5 ? L(`${mob}% no celular`, `${mob}% on mobile`) : null]) : d.seen != null && d.seen < 1800 ? L("O Lurk quase não ficou aberto nesse dia", "Lurk was barely open that day") : d.seen == null ? L("Nenhum registro de online nesse dia", "No online record for this day") : L("Não apareceu online", "Never showed up online");
+  return h("div", { className: "dmtt-dy-top" },
+    h("b", null, fullDur(d.on)),
+    h("span", null, joinNodes([longDay(day), vs])),
+    h("small", null, line));
+}
+function DaysCard({ id, info }) {
+  const { days, today, first, top } = info;
+  const [view, setView] = useNavState("daysView", "week");
+  const [sel, setSel] = useNavState("daysSel", today);
+  const week = weekStartOf(sel), md = new Date(sel);
+  const month = new Date(md.getFullYear(), md.getMonth(), 1).getTime();
+  const cells = [];
+  if (view === "week") for (let i = 0; i < 7; i++) cells.push(shiftDays(week, i));
+  else { const start = weekStartOf(month), end = new Date(md.getFullYear(), md.getMonth() + 1, 1).getTime(); for (let x = start; x < end || cells.length % 7; x = nextDay(x)) cells.push(x); }
+  const inMonth = (x) => view === "week" || new Date(x).getMonth() === md.getMonth();
+  const max = Math.max(1, ...cells.filter(inMonth).map((x) => days[x]?.on || 0));
+  const lo = first ?? today;
+  const go = (n) => {
+    const x = view === "week" ? shiftDays(sel, 7 * n) : new Date(md.getFullYear(), md.getMonth() + n, Math.min(md.getDate(), new Date(md.getFullYear(), md.getMonth() + n + 1, 0).getDate())).getTime();
+    setSel(Math.max(lo, Math.min(today, x)));
+  };
+  const canBack = view === "week" ? week > lo : month > lo;
+  const canNext = view === "week" ? shiftDays(week, 7) <= today : new Date(md.getFullYear(), md.getMonth() + 1, 1).getTime() <= today;
+  const wkNow = weekStartOf(today);
+  const label = view === "month" ? cap1(dayText(month, { month: "long", year: "numeric" })) : week === wkNow ? L("Esta semana", "This week") : week === shiftDays(wkNow, -7) ? L("Semana passada", "Last week") : `${dayText(week, { day: "numeric", month: "short" })} – ${dayText(shiftDays(week, 6), { day: "numeric", month: "short" })}`.replace(/\./g, "");
+  const quick = [[today, L("Hoje", "Today")], [prevDay(today), L("Ontem", "Yesterday")], [shiftDays(today, -7), L("Há 1 semana", "1 week ago")], [top[0], L("Recorde", "Record")]].filter(([x]) => x != null && x >= lo);
+  const names = WEEKDAYS();
+  const tip = (x) => (days[x] ? `${longDay(x)} · ${fullDur(days[x].on)}` : L(`${longDay(x)} · sem registro`, `${longDay(x)} · no record`));
+  const off = (x) => x > today || x < lo;
+  return h("section", { className: "dmtt-sec dmtt-dy", "aria-label": L("Tempo online por dia", "Online time by day") },
+    h(Segmented, { value: view, onChange: setView, options: [["week", L("Semana", "Week")], ["month", L("Mês", "Month")]] }),
+    h("div", { className: "dmtt-freq dmtt-freq-block" },
+      h(DayDetail, { info, day: sel }),
+      h("div", { className: "dmtt-dy-nav" },
+        h("button", { disabled: !canBack, "aria-label": L("Anterior", "Previous"), onClick: () => go(-1) }, h(Icon, { d: ICON_BACK, size: 14 })),
+        h("span", null, label),
+        h("button", { disabled: !canNext, "aria-label": L("Próximo", "Next"), onClick: () => go(1) }, h(Icon, { d: ICON_CHEVRON, size: 14 }))),
+      view === "week"
+        ? h("div", { className: "dmtt-dy-week" }, cells.map((x, i) => h("button", { key: x, title: x > today ? undefined : tip(x), "aria-label": tip(x), "aria-pressed": x === sel, disabled: off(x), className: `dmtt-dy-col ${x === sel ? "is-on" : ""} ${x === today ? "is-today" : ""}`, onClick: () => setSel(x) },
+          h("em", null, off(x) ? "" : days[x] ? shortDur(days[x].on) : "—"),
+          h("i", null, days[x]?.on ? h("i", { style: { height: `${Math.max(3, (days[x].on / max) * 100)}%` } }) : null),
+          h("span", null, names[i]), h("small", null, new Date(x).getDate()))))
+        : h("div", { className: "dmtt-dy-month" }, names.map((n) => h("span", { key: n, className: "dmtt-dy-wd" }, n)),
+          cells.map((x) => !inMonth(x) ? h("span", { key: x }) : h("button", { key: x, title: x > today ? undefined : tip(x), "aria-label": tip(x), "aria-pressed": x === sel, disabled: off(x), className: `dmtt-dy-cell ${x === sel ? "is-on" : ""} ${x === today ? "is-today" : ""}`, style: days[x]?.on ? { background: `rgba(35, 165, 90, ${(0.12 + 0.68 * (days[x].on / max)).toFixed(2)})` } : null, onClick: () => setSel(x) },
+            h("small", null, new Date(x).getDate()), h("em", null, off(x) ? "" : days[x] ? shortDur(days[x].on) : "—")))),
+      h("div", { className: "dmtt-dy-quick" }, quick.map(([x, t]) => h("button", { key: t, className: x === sel ? "is-on" : "", onClick: () => setSel(x) }, t)))),
+    top.length > 2 ? h(Group, { header: L("Dias que mais ficou online", "Longest days online"), footer: L("Só conta o tempo em que o seu Discord estava aberto.", "Only counts time while your Discord was open.") }, top.slice(0, 3).map((x) => h("button", { key: x, className: "dmtt-row", onClick: () => setSel(x) },
+      h("span", { className: "dmtt-row-main" }, h("span", { className: "dmtt-row-title" }, longDay(x))), h("span", { className: "dmtt-row-detail" }, fullDur(days[x].on))))) : h("div", { className: "dmtt-sec-f" }, L("Só conta o tempo em que o seu Discord estava aberto.", "Only counts time while your Discord was open.")));
+}
 function VipRoutineScreen({ userId: id }) {
+  useTicker(30000);
   useBus(freqBus, vipBus);
   const entry = getVipList()[id];
   if (!entry) return h(Empty, { icon: "star", title: L("Não está mais na Lista VIP", "No longer on your VIP list") });
   const r = routineOf(id);
   const name = nameOf(id, entry);
   const collecting = L("Ainda coletando…", "Still collecting…");
-  const avgDay = r.coveredDays ? (r.total / r.coveredDays) * 60000 : 0;
-  const diff = r.prevSame == null ? null : (r.thisWeek - r.prevSame) * 60000;
+  const info = daysOf(id);
+  const diff = info.prev == null ? null : info.week - info.prev;
   const diffTxt = diff == null ? "—" : Math.abs(diff) < 60000 ? L("igual", "same") : `${diff > 0 ? "+" : "−"}${fmtDur(Math.abs(diff))}`;
   const peak = r.total ? bestWindow(r.hours, 2) : null;
   const di = r.total ? r.daysTot.indexOf(Math.max(...r.daysTot)) : -1;
@@ -7942,8 +8377,9 @@ function VipRoutineScreen({ userId: id }) {
   const mobPct = devTot ? Math.round((r.devM.reduce((a, b) => a + b, 0) / devTot) * 100) : null;
   const row = (title, detail, key) => h("div", { key: key || (typeof title === "string" ? title : undefined), className: "dmtt-row" }, h("span", { className: "dmtt-row-main" }, h("span", { className: "dmtt-row-title" }, title)), h("span", { className: "dmtt-row-detail" }, detail));
   return h(React.Fragment, null,
-    h(LargeTitle, { title: L("Rotina", "Routine"), subtitle: (() => { const w = Math.max(1, Math.min(r.weeks, FREQ_WEEKS)); return L(`${name} · ${w === 1 ? "última semana" : `últimas ${w} semanas`}`, `${name} · ${w === 1 ? "last week" : `last ${w} weeks`}`); })() }),
-    h(Stats, { items: [[avgDay >= 60000 ? fmtDur(avgDay) : "—", L("média por dia", "daily average")], [r.thisWeek ? fmtDur(r.thisWeek * 60000) : "0 min", L("esta semana", "this week")], [diffTxt, L("vs. semana passada", "vs. last week")]] }),
+    h(LargeTitle, { title: L("Rotina", "Routine"), subtitle: name }),
+    h(DaysCard, { id, info }),
+    h(Stats, { items: [[info.avg != null ? fullDur(info.avg / 1000) : "—", L("média por dia", "daily average")], [fullDur(info.week / 1000), L("esta semana", "this week")], [diffTxt, L("vs. semana passada", "vs. last week")]] }),
     h("div", { className: "dmtt-routine-map" }, h(FrequencyMap, { id })),
     h(Group, { header: L("Hábitos", "Habits"), footer: L("A comparação com a semana passada usa o mesmo período (até este dia e hora).", "The comparison with last week covers the same period (up to this day and hour).") },
       row(L("Horário mais ativo", "Most active hours"), peak ? hrRange(peak.from, peak.to) : collecting),
@@ -8279,7 +8715,7 @@ function VipPersonScreen({ userId: id }) {
       h(ActionButton, { icon: h(SIcon, { d: SI.gallery, size: 18 }), label: L("Galeria", "Gallery"), onClick: () => nav.push({ type: "vipGallery", userId: id }) }),
       h(ActionButton, { icon: h(SIcon, { d: SI.notes, size: 18 }), label: L("Notas", "Notes"), onClick: () => nav.push({ type: "vipNotes", userId: id }) }),
       h(ActionButton, { icon: h(SIcon, { d: SI.trash, size: 18 }), label: L("Remover", "Remove"), tone: "danger", onClick: () => confirmRemoveVip(id, () => nav.pop()) })),
-    h(Stats, { items: [[(() => { const ms = onlineMs(id, d.events, startOfDay(Date.now())); return ms >= 60000 ? fmtDur(ms) : L("0 min", "0 min"); })(), L("online hoje", "online today")], [mine.filter((m) => m.deletedAt).length, L("apagadas", "deleted")], [invis, L("invisível hoje", "invisible today")], [(d.voice || []).filter((v) => v.userId === id).length, "calls"]] }),
+    h(Stats, { items: [[(() => { const ms = onlineMs(id, d.events, startOfDay(Date.now())); return ms >= 60000 ? fmtDur(ms) : L("0 min", "0 min"); })(), L("online hoje", "online today"), () => nav.push({ type: "vipRoutine", userId: id }), L("Ver o tempo por dia", "See time by day")], [mine.filter((m) => m.deletedAt).length, L("apagadas", "deleted")], [invis, L("invisível hoje", "invisible today")], [(d.voice || []).filter((v) => v.userId === id).length, "calls"]] }),
     h(VipAlerts, { id, toggles }),
     h(VipActivityToggle, { id }),
     h(Segmented, { value: tab, onChange: setTab, options: [["day", L("Dia", "Day")], topt("activity", L("Status", "Status")), topt("messages", L("Mensagens", "Messages")), topt("voice", vipVoice.has(id) ? "Calls ●" : "Calls"), topt("profile", L("Perfil", "Profile")), ["typing", L("Digitou", "Typed")]] }),
@@ -8435,7 +8871,7 @@ function settingsPages() {
           { ...sw("vipLastSeenMembers", L("Na lista de membros dos servidores", "In server member lists")), after: () => syncDOM() }] },
         { title: "Calls", items: [sw("vipTrackVoice", L("Registrar calls dos VIPs", "Log VIP calls"), L("Canal, quem estava, quanto tempo, mute e transmissão.", "Channel, who was there, how long, mute and screen share.")), sw("vipStreamShots", L("Salvar prévias das transmissões", "Save stream previews"), L("Guarda na galeria as prévias que o Discord gera enquanto o VIP transmite. Só funciona onde o Discord libera a prévia pra sua conta.", "Keeps the previews Discord makes while a VIP streams in the gallery. Only works where Discord offers previews to your account."))] },
         { title: L("Outras contas", "Other accounts"), footer: L("Usa o que o Lurk registrou nas suas outras contas e no Discord PTB ou Canary pra cobrir os horários em que este Discord estava fechado. Vale pros status de quem é VIP aqui.", "Uses what Lurk logged on your other accounts and on Discord PTB or Canary to cover the times this Discord was closed. Applies to the status of your VIPs here."), items: [
-          { ...sw("vipMergeOthers", L("Juntar histórico das outras contas", "Merge history from other accounts")), after: () => { vipBus.emit(); setTimeout(() => safe(updateDailySummary), 500); } },
+          { ...sw("vipMergeOthers", L("Juntar histórico das outras contas", "Merge history from other accounts")), after: () => { vipBus.emit(); later(updateDailySummary, 500); later(() => updateDays(true), 700); } },
         ] },
         { title: L("Atividades", "Activities"), footer: L("Liga por VIP, no perfil dele em Registrar atividades. Aqui você escolhe o que entra.", "Turn it on per VIP, in their profile under Log activities. Here you pick what's logged."), items: [
           sw("vipActGames", L("Jogos", "Games")),
@@ -8589,11 +9025,12 @@ function UpdateSection() {
       h(NavRow, { title: L("Ver novidades desta versão", "See what's new in this version"), onClick: () => nav.push({ type: "changelog", from: CHANGELOG[1]?.version || null }) }),
       h(NavRow, { title: L("Página do Lurk no GitHub", "Lurk on GitHub"), onClick: () => window.open(`https://github.com/${REPO}`, "_blank") })));
 }
+const backupSizes = new WeakMap();
 function BackupSection() {
   useBus(backupBus);
   const inputRef = React.useRef(null);
   const list = getBackups();
-  const size = (b) => { const n = JSON.stringify(b).length; return n > 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`; };
+  const size = (b) => { if (!backupSizes.has(b)) backupSizes.set(b, JSON.stringify(b).length); const n = backupSizes.get(b); return n > 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`; };
   const confirmRestore = (b, origin) => confirmDanger(L("Restaurar backup", "Restore backup"),
     L(`Restaurar o backup de ${fmtDate(b.at).slice(0, 16)}${origin ? ` (${origin})` : ""}? Os dados atuais serão substituídos; antes disso o Lurk guarda uma cópia do estado atual.`, `Restore the backup from ${fmtDate(b.at).slice(0, 16)}${origin ? ` (${origin})` : ""}? Your current data will be replaced; Lurk saves a copy of it first.`),
     () => { try { restoreBackup(b); toast(L("Backup restaurado", "Backup restored"), { type: "success" }); } catch (e) { toast(String(e.message || e), { type: "error" }); } }, L("Restaurar", "Restore"));
@@ -8737,6 +9174,22 @@ function openHistory(filter = {}) {
 const openVip = (id) => openApp([{ type: "home" }, { type: "vip" }, { type: "vipPerson", userId: id }]);
 const openSnipe = (channelId) => openApp([{ type: "home" }, { type: "snipe", channelId }]);
 
+const placeLog = new Map();
+function mayMove(key) {
+  const now = Date.now();
+  const e = placeLog.get(key) || { hits: [], until: 0 };
+  placeLog.set(key, e);
+  if (now < e.until) return false;
+  e.hits = e.hits.filter((t) => now - t < 4000);
+  if (e.hits.length >= 4) { e.until = now + 10 * 60000; e.hits = []; return false; }
+  e.hits.push(now);
+  return true;
+}
+function placeAfter(key, el, anchor) {
+  if (!anchor?.parentElement || anchor.nextElementSibling === el) return;
+  if (el.isConnected && el.parentElement === anchor.parentElement && !mayMove(key)) return;
+  anchor.insertAdjacentElement("afterend", el);
+}
 let toolbarBtn = null;
 let snipeBtn = null;
 let friendsBtn = null;
@@ -8764,7 +9217,7 @@ function placeToolbarButton() {
     if (!toolbarBtn) { toolbarBtn = makeTopButton("Lurk", svgStroke(LURK_ICON()), () => openHub()); updateBadge(); }
     const rca = document.querySelector('[aria-label="Removed Connection History"]');
     if (rca?.parentElement) {
-      if (rca.nextElementSibling !== toolbarBtn) rca.insertAdjacentElement("afterend", toolbarBtn);
+      placeAfter("toolbar", toolbarBtn, rca);
       diag.toolbar = "next to RemovedConnectionAlerts";
     } else if (!toolbarBtn.isConnected) {
       const inbox = document.querySelector('[aria-label="Inbox"], [aria-label="Caixa de entrada"]');
@@ -8778,12 +9231,12 @@ function placeToolbarButton() {
   else {
     if (!snipeBtn) { snipeBtn = makeTopButton(NAMES.snipe(), svgStroke(SI.clock), () => openSnipe(SelectedChannelStore?.getChannelId?.() || null)); updateSnipeBadge(); }
     const anchor = toolbarBtn?.isConnected ? toolbarBtn : document.querySelector('[aria-label="Removed Connection History"]');
-    if (anchor?.parentElement && anchor.nextElementSibling !== snipeBtn) anchor.insertAdjacentElement("afterend", snipeBtn);
+    placeAfter("snipe", snipeBtn, anchor);
   }
   if (!s.friendsEnabled) { friendsBtn?.remove(); return; }
   if (!friendsBtn) { friendsBtn = makeTopButton(NAMES.friends(), svgStroke(SI.personBell), () => openApp([{ type: "home" }, { type: "friends" }])); updateFriendsBadge(); }
   const fAnchor = snipeBtn?.isConnected ? snipeBtn : toolbarBtn?.isConnected ? toolbarBtn : document.querySelector('[aria-label="Removed Connection History"]');
-  if (fAnchor?.parentElement && fAnchor.nextElementSibling !== friendsBtn) fAnchor.insertAdjacentElement("afterend", friendsBtn);
+  placeAfter("friends", friendsBtn, fAnchor);
 }
 function latestFriendsTone() {
   if (!getSettings().friendsEnabled) return null;
@@ -8977,7 +9430,7 @@ function placeLastSeen() {
         let span = upper.querySelector(".dmtt-ls.is-header");
         if (!span) span = seenSpan(info, "is-header");
         else updateSpan(span, info);
-        if (h1.nextElementSibling !== span) h1.insertAdjacentElement("afterend", span);
+        placeAfter("lastseen", span, h1);
         keep.add(span);
       }
     }
@@ -9041,7 +9494,7 @@ const CSS = `
 .dmtt-guildbar { display: flex; flex-direction: column; gap: var(--space-xs, 8px); width: 100%; }
 .dmtt-guildbar.dmtt-empty-bar { display: none; }
 .dmtt-li { position: relative; display: flex; justify-content: center; width: 100%; }
-.dmtt-item { position: relative; width: var(--dmtt-size, 40px); height: var(--dmtt-size, 40px); cursor: pointer; animation: dmtt-in .18s ease-out; }
+.dmtt-item { position: relative; left: var(--dmtt-dx, 0); flex: none; width: var(--dmtt-size, 40px); height: var(--dmtt-size, 40px); cursor: pointer; animation: dmtt-in .18s ease-out; }
 .dmtt-avatar { width: 100%; height: 100%; border-radius: 50%; object-fit: cover; display: block; transition: border-radius .15s ease; }
 .dmtt-item:hover .dmtt-avatar, .dmtt-item:hover .dmtt-overlay { border-radius: 30%; }
 .dmtt-overlay { position: absolute; inset: 0; border-radius: 50%; background: rgba(0,0,0,.5); display: flex; align-items: center; justify-content: center; color: #fff; pointer-events: none; transition: border-radius .15s ease; overflow: hidden; }
@@ -9392,6 +9845,9 @@ button.dmtt-row:active { background: var(--background-modifier-active, rgba(255,
 .dmtt-action.is-muted { color: var(--c-muted); }
 .dmtt-stats { display: grid; border-radius: 12px; background: var(--c-fill); }
 .dmtt-stat { display: flex; flex-direction: column; align-items: center; gap: 1px; padding: 10px 4px; min-width: 0; }
+button.dmtt-stat { border: none; background: none; font: inherit; color: inherit; cursor: pointer; border-radius: 12px; }
+button.dmtt-stat:hover { background: var(--c-hover); }
+.dmtt-stat.is-link span { display: inline-flex; align-items: center; gap: 2px; }
 .dmtt-stat + .dmtt-stat { border-left: 1px solid var(--c-sep); }
 .dmtt-stat b { font-size: 18px; font-weight: 700; color: var(--c-strong); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .dmtt-stat span { font-size: 11px; color: var(--c-muted); }
@@ -9601,6 +10057,39 @@ button.dmtt-fr > .dmtt-chev { align-self: center; }
 .dmtt-freq-hour { font-size: 11px; color: var(--c-muted); margin-top: 2px; white-space: nowrap; }
 .dmtt-freq-hour:last-child, .dmtt-hbars-axis > span:last-child { justify-self: end; }
 .dmtt-routine-map > .dmtt-freq { margin: 0; }
+.dmtt-dy { display: flex; flex-direction: column; gap: 10px; }
+.dmtt-dy .dmtt-group { margin: 0; }
+.dmtt-dy-top { display: flex; flex-direction: column; gap: 1px; min-height: 64px; }
+.dmtt-dy-top b { font-size: 26px; line-height: 1.15; font-weight: 700; color: var(--c-strong); font-variant-numeric: tabular-nums; }
+.dmtt-dy-top span { font-size: 13px; color: var(--c-text); }
+.dmtt-dy-top small { font-size: 12px; color: var(--c-muted); }
+.dmtt-dy-nav { display: flex; align-items: center; justify-content: space-between; margin: 10px 0 8px; font-size: 12.5px; font-weight: 600; color: var(--c-strong); }
+.dmtt-dy-nav button { display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: none; border-radius: 8px; background: var(--c-fill2); color: var(--c-text); cursor: pointer; }
+.dmtt-dy-nav button:hover { background: var(--c-hover); }
+.dmtt-dy-nav button:disabled { opacity: .3; cursor: default; }
+.dmtt-dy-week { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; }
+.dmtt-dy-col { display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 6px 0 5px; border: none; border-radius: 10px; background: none; color: var(--c-muted); font: inherit; cursor: pointer; }
+.dmtt-dy-col:hover, .dmtt-dy-col.is-on { background: var(--c-fill2); }
+.dmtt-dy-col:disabled { background: none; cursor: default; opacity: .4; }
+.dmtt-dy-col > em { font-style: normal; font-size: 11.5px; font-weight: 600; color: var(--c-text); font-variant-numeric: tabular-nums; min-height: 15px; white-space: nowrap; }
+.dmtt-dy-col > i { display: flex; align-items: flex-end; width: 60%; max-width: 30px; height: 84px; border-radius: 6px; background: var(--c-fill); overflow: hidden; }
+.dmtt-dy-col > i > i { display: block; width: 100%; border-radius: 6px; background: rgba(35, 165, 90, .5); transition: height .25s; }
+.dmtt-dy-col.is-on > i > i { background: #23a55a; }
+.dmtt-dy-col > span { font-size: 11.5px; }
+.dmtt-dy-col > small { font-size: 11px; line-height: 1; opacity: .8; }
+.dmtt-dy-col.is-on > span, .dmtt-dy-col.is-on > em { color: var(--c-strong); }
+.dmtt-dy-month { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
+.dmtt-dy-wd { text-align: center; font-size: 11px; color: var(--c-muted); }
+.dmtt-dy-cell { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; height: 42px; padding: 0; border: none; border-radius: 8px; background: var(--c-fill2); color: var(--c-text); font: inherit; cursor: pointer; }
+.dmtt-dy-cell > small { font-size: 10.5px; line-height: 1; opacity: .75; }
+.dmtt-dy-cell > em { font-style: normal; font-size: 12px; line-height: 1; font-weight: 600; font-variant-numeric: tabular-nums; min-height: 12px; }
+.dmtt-dy-cell:disabled { opacity: .35; cursor: default; }
+.dmtt-dy-cell.is-on { box-shadow: 0 0 0 2px var(--c-strong); }
+.dmtt-dy-col.is-today > small, .dmtt-dy-cell.is-today > small { color: var(--c-link); opacity: 1; font-weight: 700; }
+.dmtt-dy-quick { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.dmtt-dy-quick button { height: 26px; padding: 0 11px; border: none; border-radius: 13px; background: var(--c-fill2); color: var(--c-text); font: inherit; font-size: 12px; font-weight: 500; cursor: pointer; }
+.dmtt-dy-quick button:hover { background: var(--c-hover); }
+.dmtt-dy-quick button.is-on { background: #23a55a; color: #fff; }
 .dmtt-freq-block { margin: 0; padding: 12px 12px 10px; }
 .dmtt-hbars { display: grid; grid-template-columns: repeat(24, minmax(0, 1fr)); gap: 2px; height: 64px; align-items: end; }
 .dmtt-hbar { display: flex; flex-direction: column-reverse; height: 100%; border-radius: 2px; background: var(--c-fill2, rgba(120,120,128,.18)); overflow: hidden; }
@@ -9631,7 +10120,45 @@ button.dmtt-fr > .dmtt-chev { align-self: center; }
 .dmtt-version { text-align: center; font-size: 11px; color: var(--c-muted); padding: 8px 0 4px; }
 `;
 
-const SUBS = {
+function flushAll() {
+  safe(() => flushFreq());
+  safe(() => flushReplies());
+  safe(() => flushReactions());
+  safe(() => flushAlerts());
+  safe(() => flushErrors());
+  flushVip();
+  flushMentions();
+  flushCalls();
+  flushGroups();
+}
+function resetCaches() {
+  settingsCache = historyCache = historyOwner = seenMapCache = seenSnapMap = null;
+  alertCache = invisCache = reactCache = freqCache = freqXCache = replyCache = unusualCache = seenCache = profileCache = null;
+  reqMemo = gapMemo = null;
+  errLog.list = null;
+  freqDirty = false;
+  vipData.owner = mentionData.owner = callData.owner = null;
+  vipData.dirty.clear();
+  mentionData.dirty = callData.dirty = false;
+  myCall.sess = null;
+  discreet.streaming = false;
+  for (const m of [typingSeen, invisibleThrottle, mentionCache, reactionCache, vipVoice, comboSeen, afterWatch, actProfileState, rawActivities, customStatusCache, csPending, presenceCache, presenceHeard, devLogged, devPending, declinedByMe, reqFirstSeen, profileFails, profileFetchedAt, knownContacts, firstThrottle, guildFriendCache, idStale, idVerifyQueue, idLastVerify, namePending, liveVoiceAt, streamState.last, streamState.lastUrl, foreignCache]) m.clear();
+  streamState.blockedUntil = 0;
+  streamState.status = null;
+  profileQueue.length = vipProfileQueue.length = mediaQueue.length = 0;
+  apiState.until = apiState.hits = 0;
+}
+let running = null;
+function checkAccount() {
+  const id = realId();
+  if (!running || !id || !account || id === account) return false;
+  const inst = running;
+  inst.stop();
+  inst.start();
+  return true;
+}
+const onlyMine = (fn) => (a) => { if (sameAccount()) fn(a); };
+const SUBS = Object.fromEntries(Object.entries({
   GUILD_MEMBERS_CHUNK_BATCH: onMembersChunk,
   GUILD_MEMBERS_CHUNK: onMembersChunk,
   TYPING_START: onTypingStart,
@@ -9653,32 +10180,42 @@ const SUBS = {
   PASSIVE_UPDATE_V2: onPassiveUpdate,
   PRESENCE_UPDATE: onPresenceUpdates,
   USER_PROFILE_FETCH_SUCCESS: onProfileFetched,
-  CONNECTION_OPEN: () => { setTimeout(() => safe(() => patchGatewayTyping()), 1500); setTimeout(subscribeVipGuilds, 3000); setTimeout(() => safe(() => syncVipVoice()), 4000); setTimeout(() => safe(() => initFriends()), 5000); },
-};
+  CONNECTION_OPEN: () => { presenceHold = Date.now() + 8000; later(() => settlePresence(), 8500); later(() => checkAccount(), 1000); later(() => patchGatewayTyping(), 1500); later(subscribeVipGuilds, 3000); later(() => syncVipVoice(), 4000); later(() => initFriends(), 5000); },
+}).map(([ev, fn]) => [ev, ev === "CONNECTION_OPEN" ? fn : onlyMine(fn)]));
 
 module.exports = class Lurk {
   start() {
-    lurkAlive = true;
-    health.menus = 0;
-    seenMapCache = null;
-    settingsCache = null;
-    historyCache = null;
-    vipData.owner = null;
-    mentionData.owner = null;
-    callData.owner = null;
-    gb.logged = false;
+    sealed = false;
+    running = this;
     DOM.addStyle(PLUGIN, CSS);
     if (!Dispatcher) {
       toast(L("Lurk: não encontrei o Dispatcher do Discord.", "Lurk: couldn't find Discord's Dispatcher."), { type: "error" });
       return;
     }
+    if (realId()) { this.boot(); return; }
+    clearInterval(this.waiting);
+    this.waiting = setInterval(() => { if (realId()) { clearInterval(this.waiting); this.waiting = null; this.boot(); } }, 500);
+  }
+
+  boot() {
+    account = realId();
+    resetCaches();
+    this.booted = true;
+    lurkAlive = true;
+    health.menus = 0;
+    gb.logged = false;
+    safe(() => migrateGroups());
+    safe(() => absorbUnknown());
+    this.onUnload = () => { try { flushAll(); } catch {} };
+    window.addEventListener("beforeunload", this.onUnload);
 
     if (safe(() => migrateLegacy())) { settingsCache = null; toast(L("Lurk: seus dados do DMTypingTracker foram importados.", "Lurk: your DMTypingTracker data was imported."), { type: "success" }); }
     for (const [ev, fn] of Object.entries(SUBS)) Dispatcher.subscribe(ev, fn);
+    presenceHold = 0;
     patchEarlyDispatch();
     safe(() => Data.delete("typingTrace"));
-    setTimeout(() => safe(() => patchGatewayTyping()), 2000);
-    setTimeout(() => safe(() => startActivityWatch()), 4000);
+    later(() => patchGatewayTyping(), 2000);
+    later(() => startActivityWatch(), 4000);
     safe(() => startUptime());
     safe(() => startDaily());
 
@@ -9718,10 +10255,8 @@ module.exports = class Lurk {
     Scheduler.every("voiceSync", 15000, () => syncVipVoice(), 8000);
     Scheduler.once("health", 20000, () => healthWarn());
     Scheduler.every("alive", 5 * 60000, () => safe(() => Data.save(k("aliveAt"), Date.now())), 5 * 60000);
-    freqCache = null;
-    replyCache = null;
-    unusualCache = null;
     safe(() => { pruneFreq(); seedFreq(); });
+    safe(() => cleanFalseInvisible());
     this.onKey = (e) => safe(() => onDiscreetKey(e));
     document.addEventListener("keydown", this.onKey, true);
     safe(() => checkMyStream());
@@ -9800,9 +10335,17 @@ module.exports = class Lurk {
   }
 
   stop() {
+    clearInterval(this.waiting);
+    this.waiting = null;
+    running = null;
+    if (!this.booted) { sealed = true; DOM.removeStyle(PLUGIN); return; }
+    this.booted = false;
     try { if (myId() !== "unknown") Data.save(k("aliveAt"), Date.now()); } catch {}
     lurkAlive = false;
+    clearLater();
+    window.removeEventListener("beforeunload", this.onUnload);
     clearTimeout(diagTimer);
+    diagTimer = null;
     try { for (const [ev, fn] of Object.entries(SUBS)) Dispatcher?.unsubscribe(ev, fn); } catch {}
     try { PresenceStore?.removeChangeListener?.(onPresenceChange); } catch {}
     for (const t of devPending.values()) clearTimeout(t.timer);
@@ -9814,9 +10357,6 @@ module.exports = class Lurk {
     try { this.onFriends?.(); } catch {}
     try { UserStore?.removeChangeListener?.(onUserStoreChange); } catch {}
     Scheduler.stop();
-    safe(() => flushFreq());
-    safe(() => flushReplies());
-    safe(() => flushAlerts());
     document.removeEventListener("keydown", this.onKey, true); recordingShortcut = null;
     clearTimeout(identityTimer); identityTimer = null;
     snipeActive = false;
@@ -9839,9 +10379,10 @@ module.exports = class Lurk {
     safe(() => endMyCall(true));
     clearTimeout(mediaLimitTimer); mediaQueue.length = 0; closeViewer();
     safe(() => updater.notice?.()); updater.notice = null;
-    flushVip();
-    flushMentions();
-    flushCalls();
+    afterWatch.clear();
+    flushAll();
+    sealed = true;
+    account = null;
     mentionCache.clear();
     reactionCache.clear();
     Patcher.unpatchAll();
