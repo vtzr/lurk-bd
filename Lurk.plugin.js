@@ -5318,13 +5318,32 @@ function joinNodes(parts) {
 }
 const StatusWithDevices = ({ text, devices }) => h("span", { className: "dmtt-inline" }, text, h(Devices, { devices }));
 
+const DOT_GEO = [[16, 6, 13, 5], [20, 6, 17, 5], [24, 8, 20, 7], [32, 10, 27, 8], [40, 12, 34, 10], [48, 12, 42, 10], [80, 16, 68, 14], [96, 20, 80, 18], [120, 24, 100, 20]];
+function dotGeometry(size) {
+  const g = DOT_GEO.reduce((best, x) => (Math.abs(x[0] - size) < Math.abs(best[0] - size) ? x : best));
+  const f = size / g[0];
+  return { dot: g[1] * f, center: g[2] * f, cut: g[3] * f };
+}
 function Avatar({ userId, url, status, size = 40 }) {
   const u = UserStore?.getUser?.(userId);
   const [src, setSrc] = React.useState(url || avatarOf(u, userId));
-  const dot = Math.max(10, Math.round(size * 0.3));
+  const shown = status && status !== "unknown";
+  const phone = status === "online" && !!safe(() => PresenceStore?.isMobileOnline?.(userId));
+  const { dot, center, cut } = dotGeometry(size);
+  const px = (n) => `${Math.round(n * 100) / 100}px`;
+  let mask = null, box = null;
+  if (shown && phone) {
+    const w = dot, ht = dot * 1.5, gap = cut - dot / 2, left = center - w / 2, top = center + dot / 2 - ht;
+    box = { width: w, height: ht, left, top };
+    const hole = `<svg xmlns='http://www.w3.org/2000/svg' width='${size}' height='${size}'><mask id='m'><rect width='${size}' height='${size}' fill='white'/><rect x='${left - gap}' y='${top - gap}' width='${w + gap * 2}' height='${ht + gap * 2}' rx='${size * 0.13}' fill='black'/></mask><rect width='${size}' height='${size}' mask='url(#m)'/></svg>`;
+    mask = `url("data:image/svg+xml,${encodeURIComponent(hole).replace(/'/g, "%27")}") 0 0 / 100% 100% no-repeat`;
+  } else if (shown) {
+    box = { width: dot, height: dot, left: center - dot / 2, top: center - dot / 2 };
+    mask = `radial-gradient(circle at ${px(center)} ${px(center)}, transparent ${px(cut - 0.25)}, #000 ${px(cut + 0.25)})`;
+  }
   return h("div", { className: "dmtt-av", style: { width: size, height: size } },
-    h("img", { src, alt: "", onError: () => setSrc(defaultAvatar(u, userId)) }),
-    status && status !== "unknown" ? h("span", { className: `dmtt-dot dmtt-dot-${status}`, style: { width: dot, height: dot }, title: STATUS_PT[status] }) : null);
+    h("img", { src, alt: "", style: mask ? { WebkitMask: mask, mask } : undefined, onError: () => setSrc(defaultAvatar(u, userId)) }),
+    shown ? h("span", { className: `dmtt-dot dmtt-dot-${phone ? "phone" : status}`, style: box, title: STATUS_PT[status] }) : null);
 }
 function Segmented({ value, onChange, options }) {
   const ref = React.useRef(null);
@@ -6806,7 +6825,6 @@ function onlineMs(id, events, from) {
 }
 
 const ICON_EYE = "M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z";
-const SS_COLOR = { online: "#23a55a", idle: "#f0b232", dnd: "#f23f42", offline: "#80848e", streaming: "#9b84ee" };
 const devKeyOf = (list) => [...new Set(list || [])].sort().join(",");
 const RECONNECT_GAP = 10000;
 const UPTIME_MERGE = 3 * 60000;
@@ -7029,20 +7047,19 @@ function StatusSessionRow({ ss, name }) {
   const end = ss.live ? Date.now() : ss.end;
   const dur = end && !ss.startUnknown && !ss.endUnknown ? end - ss.start - (ss.gaps || 0) : null;
   const atLeast = ss.startApprox && dur != null;
-  const badge = ss.live ? (SS_COLOR[ss.status] || SS_COLOR.online) : SS_COLOR.offline;
   return h("div", { className: `dmtt-cell ${open ? "is-open" : ""}` },
     h("button", { className: "dmtt-row dmtt-ss", onClick: () => setOpen(!open) },
-      h("span", { className: "dmtt-ss-av" }, h(Avatar, { userId: ss.userId, size: 32 }), h("span", { className: "dmtt-ss-badge", style: { background: badge } })),
+      h("span", { className: "dmtt-ss-av" }, h(Avatar, { userId: ss.userId, size: 32, status: ss.live ? ss.status || "online" : "offline" })),
       h("span", { className: "dmtt-ss-main" },
         h("span", { className: "dmtt-ss-l1" },
           h("b", null, name),
-          h("span", { className: "dmtt-ss-k", style: { background: SS_COLOR[ss.startStatus] || SS_COLOR.online } }),
+          h("span", { className: `dmtt-tl-dot dmtt-ss-st dmtt-dot-${ss.startStatus || "online"}`, title: STATUS_PT[ss.startStatus] }),
           ss.startUnknown ? h("span", { className: "dmtt-ss-dim", title: L("Ficou online enquanto o Lurk estava fechado", "Came online while Lurk was closed") }, "?")
             : h("span", { className: "dmtt-num", title: ss.startApprox ? L("Já estava online quando o Lurk abriu", "Was already online when Lurk opened") : undefined }, `${ss.startApprox ? "~" : ""}${fmtHM(ss.start)}`),
           h("span", { className: "dmtt-ss-arrow" }, "→"),
           ss.live ? h("span", { className: "dmtt-ss-now" }, L("agora", "now"))
             : ss.end && ss.endUnknown && !ss.startUnknown ? h("span", { className: "dmtt-ss-dim", title: L(`Saiu enquanto o Lurk estava fechado, depois de ${fmtHM(ss.end)}`, `Left while Lurk was closed, after ${fmtHM(ss.end)}`) }, "?")
-            : ss.end ? h(React.Fragment, null, h("span", { className: "dmtt-ss-k", style: { background: SS_COLOR.offline } }), h("span", { className: "dmtt-num" }, fmtHM(ss.end)))
+            : ss.end ? h(React.Fragment, null, h("span", { className: "dmtt-tl-dot dmtt-ss-st dmtt-dot-offline", title: STATUS_PT.offline }), h("span", { className: "dmtt-num" }, fmtHM(ss.end)))
             : h("span", { className: "dmtt-ss-dim" }, "?")),
         h("span", { className: "dmtt-ss-l2" },
           h(PlatformChips, { plat: ss.plat, live: ss.live }),
@@ -7051,12 +7068,12 @@ function StatusSessionRow({ ss, name }) {
         h("span", { className: "dmtt-ss-v dmtt-num", title: dur == null ? L("O Lurk estava fechado em parte dessa sessão, então o tempo exato é desconhecido", "Lurk was closed during part of this session, so the exact time is unknown") : atLeast ? L("Pelo menos isso: já estava online quando o Lurk abriu", "At least this: already online when Lurk opened") : ss.reconnects?.length ? L(`Inclui ${ss.reconnects.length} reconexão(ões) rápida(s), descontadas`, `Includes ${ss.reconnects.length} quick reconnect(s), subtracted`) : undefined }, dur != null ? `${atLeast ? "≥" : ""}${ss.live ? fmtDur(dur) : fmtDurSec(dur)}` : "?"),
         h("span", { className: "dmtt-ss-c" }, L("online", "online")))),
     open ? h("div", { className: "dmtt-ss-detail" },
-      [...ss.events.map((e) => ({ at: e.at, text: PRESENCE_VERB[e.to] || e.to, color: SS_COLOR[e.to], devs: e.to !== "offline" ? e.devices : null })),
+      [...ss.events.map((e) => ({ at: e.at, text: PRESENCE_VERB[e.to] || e.to, status: e.to, devs: e.to !== "offline" ? e.devices : null })),
         ...ss.plat.slice(1).map((p) => ({ at: p.at, text: L(`Passou a usar ${fmtDevices(p.devices)}`, `Now on ${fmtDevices(p.devices)}`), devs: p.devices, color: "#a5b0ff" })),
         ...(ss.invis || []).map((e) => ({ at: e.at, text: L("Visto invisível", "Seen invisible"), color: "#949ba4" })),
         ...(ss.reconnects || []).map((r) => ({ at: r.at, text: L(`Reconectou em ${Math.max(1, Math.round(r.ms / 1000))}s`, `Reconnected in ${Math.max(1, Math.round(r.ms / 1000))}s`), color: "#949ba4" }))]
         .sort((a, b) => a.at - b.at)
-        .map((x, i) => h("div", { key: i, className: "dmtt-ss-ev" }, h("span", { className: "dmtt-num dmtt-ss-dim" }, fmtHM(x.at)), h("span", { className: "dmtt-ss-k", style: { background: x.color } }), h("span", null, x.text), x.devs?.length ? h(Devices, { devices: x.devs, size: 12 }) : null)),
+        .map((x, i) => h("div", { key: i, className: "dmtt-ss-ev" }, h("span", { className: "dmtt-num dmtt-ss-dim" }, fmtHM(x.at)), x.status ? h("span", { className: `dmtt-tl-dot dmtt-ss-st dmtt-dot-${x.status}` }) : h("span", { className: "dmtt-ss-k", style: { background: x.color } }), h("span", null, x.text), x.devs?.length ? h(Devices, { devices: x.devs, size: 12 }) : null)),
       h("button", { className: "dmtt-link", onClick: () => nav.push({ type: "vipPerson", userId: ss.userId }) }, L("Abrir perfil no Lurk", "Open in Lurk"))) : null);
 }
 function StatusFeed() {
@@ -9211,11 +9228,11 @@ button.dmtt-row:active { background: var(--background-modifier-active, rgba(255,
 .dmtt-gap-d { font-size: 12px; text-align: right; opacity: .85; }
 .dmtt-ss { display: grid !important; grid-template-columns: 32px minmax(0,1fr) 74px; column-gap: 12px; align-items: center; text-align: left; width: 100%; }
 .dmtt-ss-av { position: relative; width: 32px; height: 32px; }
-.dmtt-ss-badge { position: absolute; right: -2px; bottom: -2px; width: 11px; height: 11px; border-radius: 50%; border: 2.5px solid var(--c-fill); }
+.dmtt-tl-dot.dmtt-ss-st { margin: 0; }
 .dmtt-ss-main { min-width: 0; display: flex; flex-direction: column; gap: 3px; }
 .dmtt-ss-l1 { display: flex; align-items: center; gap: 6px; font-size: 13.5px; white-space: nowrap; overflow: hidden; min-width: 0; color: var(--c-text); }
 .dmtt-ss-l1 b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
-.dmtt-ss-k { display: inline-block; width: 8px; height: 8px; border-radius: 50%; flex: none; }
+.dmtt-ss-k { display: inline-block; width: 8px; height: 8px; margin: 0 1px; border-radius: 50%; flex: none; }
 .dmtt-ss-arrow { color: var(--c-muted); opacity: .7; }
 .dmtt-ss-now { color: var(--c-green); font-weight: 600; }
 .dmtt-ss-dim { color: var(--c-muted); }
@@ -9307,15 +9324,15 @@ button.dmtt-row:active { background: var(--background-modifier-active, rgba(255,
 
 .dmtt-av { position: relative; flex: none; }
 .dmtt-av img { width: 100%; height: 100%; border-radius: 50%; object-fit: cover; display: block; }
-.dmtt-dot { position: absolute; right: -2px; bottom: -2px; box-sizing: border-box; border-radius: 50%; border: 2.5px solid var(--c-fill); background: var(--c-fill); }
-.dmtt-hero .dmtt-dot { border-color: var(--modal-background, var(--background-primary, #313338)); background: var(--modal-background, var(--background-primary, #313338)); }
-.dmtt-dot::after, .dmtt-tl-dot::after { content: ""; position: absolute; inset: 0; background: var(--dot-c, #80848e); -webkit-mask: var(--dot-m) center / contain no-repeat; mask: var(--dot-m) center / contain no-repeat; }
-.dmtt-dot, .dmtt-tl-dot { --dot-c: #80848e; --dot-m: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Ccircle cx='5' cy='5' r='5'/%3E%3C/svg%3E"); }
-.dmtt-dot-online { --dot-c: #23a55a; --dot-m: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Ccircle cx='5' cy='5' r='5'/%3E%3C/svg%3E"); }
-.dmtt-dot-idle { --dot-c: #f0b232; --dot-m: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cmask id='m'%3E%3Crect width='10' height='10' fill='white'/%3E%3Ccircle cx='2.5' cy='2.5' r='3.75' fill='black'/%3E%3C/mask%3E%3Ccircle cx='5' cy='5' r='5' mask='url(%23m)'/%3E%3C/svg%3E"); }
-.dmtt-dot-dnd { --dot-c: #f23f43; --dot-m: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cmask id='m'%3E%3Crect width='10' height='10' fill='white'/%3E%3Crect x='2.5' y='3.75' width='5' height='2.5' rx='1.25' fill='black'/%3E%3C/mask%3E%3Ccircle cx='5' cy='5' r='5' mask='url(%23m)'/%3E%3C/svg%3E"); }
-.dmtt-dot-streaming { --dot-c: #593695; --dot-m: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cmask id='m'%3E%3Crect width='10' height='10' fill='white'/%3E%3Cpath d='M3.75 3l3.5 2-3.5 2z' fill='black'/%3E%3C/mask%3E%3Ccircle cx='5' cy='5' r='5' mask='url(%23m)'/%3E%3C/svg%3E"); }
-.dmtt-dot-offline, .dmtt-dot-invisible { --dot-c: #80848e; --dot-m: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cmask id='m'%3E%3Crect width='10' height='10' fill='white'/%3E%3Ccircle cx='5' cy='5' r='2.5' fill='black'/%3E%3C/mask%3E%3Ccircle cx='5' cy='5' r='5' mask='url(%23m)'/%3E%3C/svg%3E"); }
+.dmtt-dot { position: absolute; }
+.dmtt-dot::after, .dmtt-tl-dot::after { content: ""; position: absolute; inset: 0; background: var(--dot-c); -webkit-mask: var(--dot-m) center / 100% 100% no-repeat; mask: var(--dot-m) center / 100% 100% no-repeat; }
+.dmtt-dot, .dmtt-tl-dot { --dot-c: var(--icon-status-offline, #84858d); --dot-m: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1 1'%3E%3Ccircle cx='.5' cy='.5' r='.5'/%3E%3C/svg%3E"); }
+.dmtt-dot-online { --dot-c: var(--icon-status-online, #45a366); --dot-m: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1 1'%3E%3Ccircle cx='.5' cy='.5' r='.5'/%3E%3C/svg%3E"); }
+.dmtt-dot-idle { --dot-c: var(--icon-status-idle, #ffc04e); --dot-m: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1 1'%3E%3Cmask id='m'%3E%3Crect width='1' height='1' fill='white'/%3E%3Ccircle cx='.25' cy='.25' r='.375' fill='black'/%3E%3C/mask%3E%3Ccircle cx='.5' cy='.5' r='.5' mask='url(%23m)'/%3E%3C/svg%3E"); }
+.dmtt-dot-dnd { --dot-c: var(--icon-status-dnd, #da3e44); --dot-m: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1 1'%3E%3Cmask id='m'%3E%3Crect width='1' height='1' fill='white'/%3E%3Crect x='.125' y='.375' width='.75' height='.25' rx='.125' fill='black'/%3E%3C/mask%3E%3Ccircle cx='.5' cy='.5' r='.5' mask='url(%23m)'/%3E%3C/svg%3E"); }
+.dmtt-dot-streaming { --dot-c: #593695; --dot-m: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1 1'%3E%3Cmask id='m'%3E%3Crect width='1' height='1' fill='white'/%3E%3Cpath d='M.35 .25L.783 .5L.35 .75z' fill='black'/%3E%3C/mask%3E%3Ccircle cx='.5' cy='.5' r='.5' mask='url(%23m)'/%3E%3C/svg%3E"); }
+.dmtt-dot-offline, .dmtt-dot-invisible { --dot-c: var(--icon-status-offline, #84858d); --dot-m: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1 1'%3E%3Cmask id='m'%3E%3Crect width='1' height='1' fill='white'/%3E%3Ccircle cx='.5' cy='.5' r='.25' fill='black'/%3E%3C/mask%3E%3Ccircle cx='.5' cy='.5' r='.5' mask='url(%23m)'/%3E%3C/svg%3E"); }
+.dmtt-dot-phone { --dot-c: var(--icon-status-online, #45a366); --dot-m: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1 1' preserveAspectRatio='none'%3E%3Cmask id='m'%3E%3Crect width='1' height='1' rx='.1875' ry='.125' fill='white'/%3E%3Crect x='.125' y='.16667' width='.75' height='.5' fill='black'/%3E%3Cellipse cx='.5' cy='.83333' rx='.125' ry='.08333' fill='black'/%3E%3C/mask%3E%3Crect width='1' height='1' mask='url(%23m)'/%3E%3C/svg%3E"); }
 .dmtt-tl-dot { position: relative; width: 10px; height: 10px; flex: none; margin: 0 6px 0 2px; }
 .dmtt-tl-dot:not([class*="dmtt-dot-"]) { --dot-c: var(--c-muted); }
 .dmtt-live-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--c-green); flex: none; margin: 0 6px 0 2px; animation: dmtt-pulse 1.6s infinite; }
