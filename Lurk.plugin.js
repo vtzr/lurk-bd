@@ -9229,6 +9229,7 @@ button.dmtt-row:active { background: var(--background-modifier-active, rgba(255,
 .dmtt-ss { display: grid !important; grid-template-columns: 32px minmax(0,1fr) 74px; column-gap: 12px; align-items: center; text-align: left; width: 100%; }
 .dmtt-ss-av { position: relative; width: 32px; height: 32px; }
 .dmtt-tl-dot.dmtt-ss-st { margin: 0; }
+.dmtt-tl-dot.dmtt-dot-phone { width: 10px; height: 15px; }
 .dmtt-ss-main { min-width: 0; display: flex; flex-direction: column; gap: 3px; }
 .dmtt-ss-l1 { display: flex; align-items: center; gap: 6px; font-size: 13.5px; white-space: nowrap; overflow: hidden; min-width: 0; color: var(--c-text); }
 .dmtt-ss-l1 b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
